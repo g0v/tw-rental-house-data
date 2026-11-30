@@ -238,6 +238,52 @@
         }
       ],
       "comment": ""
+    },
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "0.3",
+      "time": "11",
+      "type": "原始資料",
+      "total_count": 210264,
+      "sources": [
+        {
+          "name": "591",
+          "count": 210264
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 72405642,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": ""
+    },
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "0.3",
+      "time": "11",
+      "type": "消除重複住宅",
+      "total_count": 153421,
+      "sources": [
+        {
+          "name": "591",
+          "count": 153421
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 61959945,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": ""
     }
   ]
 }
