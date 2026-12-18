@@ -1,0 +1,126 @@
+-- schema 1.0 的 Deduplicated（docs/schema-1.0-draft.md §3.7）：以「重複物件群組編碼」合併。
+-- 0.3 是「幾乎全欄相同才併」（dedup-single.sql／merge-multiple.sql，2026 年度包仍用）；
+-- 1.0 改成顯式鍵：鍵相同＝縣市、鄉鎮市區、物件類型、建築類型、樓層、樓高、坪數、格局、
+-- 約略座標都相同。沒有鍵的列（缺座標或坪數）各自一列。
+-- 月租金不在鍵裡：同一物件由不同刊登者以不同價格刊登是常態——「月租金」出常見值，
+-- 另出最低／最高；其餘欄位出群組內的常見值，計數類取最大。
+-- 輸入：dedup-in.csv（單月＝月包的 raw csv；跨月＝merge-raw-1.0.sql 的結果）
+SET format_csv_null_representation = '-';
+-- 可重現：單執行緒，「常見值」（anyHeavy）不隨讀檔切塊而變
+SET max_threads = 1;
+-- 輸出欄沿用來源欄名（「月租金」＝群組內常見值）：運算式裡的名字一律指來源欄，不指別名
+SET prefer_column_name_to_alias = 1;
+-- 新欄位不靠取樣推型別：稀疏欄（每度電價 2%）與跨月才出現值的欄（刊登時間、照片數）
+-- 用前幾萬列推會推錯或兩個月推出不同型別
+SET schema_inference_hints = '"刊登平台刊登時間" Nullable(String), "首見月租金" Nullable(Int64), "價格變動次數" Nullable(Int64), "在架天數" Nullable(Int64), "重複物件群組編碼" Nullable(String), "照片數" Nullable(Int64), "電費計價方式" Nullable(Int64), "每度電價" Nullable(Float64), "水費計價方式" Nullable(Int64), "收取服務費？" Nullable(String), "仲介服務費（月數）" Nullable(Float64), "最短租期（月）" Nullable(Float64), "身份要求" Nullable(String), "法定用途" Nullable(Int64), "裝潢程度" Nullable(Int64), "建物面積" Nullable(Float64), "刊登者已驗證？" Nullable(String), "可報稅？" Nullable(String), "可入籍？" Nullable(String), "接受租金補貼？" Nullable(String), "社會住宅？" Nullable(String), "提供家具_桌椅？" Nullable(String), "平台標籤" Nullable(String), "物件網址" Nullable(String), "仲介資訊" Nullable(String), "刊登者編碼" Nullable(String)';
+
+select
+any("重複物件群組編碼") "重複物件群組編碼",
+count("物件編號") "重複物件數",
+max("物件編號") "最大物件編號",
+min("物件編號") "最小物件編號",
+max("物件首次發現時間") "最大物件首次發現時間",
+min("物件首次發現時間") "最小物件首次發現時間",
+max("物件最後更新時間") "物件最後更新時間",
+anyHeavy("租屋平台") "租屋平台",
+anyHeavy("縣市") "縣市",
+anyHeavy("鄉鎮市區") "鄉鎮市區",
+anyHeavy("約略地點_x") "常見約略地點_x",
+anyHeavy("約略地點_y") "常見約略地點_y",
+max("房屋出租狀態") "房屋曾出租過",
+max("出租大約時間") "最後出租時間",
+max("出租所費天數") "最大出租所費天數",
+anyHeavy("月租金") "月租金",
+min("月租金") "最低月租金",
+max("月租金") "最高月租金",
+anyHeavy("押金類型") "押金類型",
+anyHeavy("押金月數") "押金月數",
+anyHeavy("押金金額") "押金金額",
+anyHeavy("需要管理費？") "需要管理費？",
+anyHeavy("月管理費") "月管理費",
+anyHeavy("提供車位？") "提供車位？",
+anyHeavy("需要停車費？") "需要停車費？",
+anyHeavy("月停車費") "月停車費",
+anyHeavy("每坪租金（含管理費與停車費）") "每坪租金（含管理費與停車費）",
+anyHeavy("建築類型") "建築類型",
+anyHeavy("物件類型") "物件類型",
+anyHeavy("自報頂加？") "自報頂加？",
+anyHeavy("所在樓層") "所在樓層",
+anyHeavy("建物樓高") "建物樓高",
+anyHeavy("距頂樓層數") "距頂樓層數",
+anyHeavy("坪數") "坪數",
+anyHeavy("陽台數") "陽台數",
+anyHeavy("衛浴數") "衛浴數",
+anyHeavy("房數") "房數",
+anyHeavy("客廳數") "客廳數",
+anyHeavy("格局編碼（陽台/衛浴/房/廳）") "格局編碼（陽台/衛浴/房/廳）",
+anyHeavy("額外費用_電費？") "額外費用_電費？",
+anyHeavy("額外費用_水費？") "額外費用_水費？",
+anyHeavy("額外費用_瓦斯？") "額外費用_瓦斯？",
+anyHeavy("額外費用_網路？") "額外費用_網路？",
+anyHeavy("額外費用_第四台？") "額外費用_第四台？",
+anyHeavy("附近有_學校？") "附近有_學校？",
+anyHeavy("附近有_公園？") "附近有_公園？",
+anyHeavy("附近有_百貨公司？") "附近有_百貨公司？",
+anyHeavy("附近有_超商？") "附近有_超商？",
+anyHeavy("附近有_傳統市場？") "附近有_傳統市場？",
+anyHeavy("附近有_夜市？") "附近有_夜市？",
+anyHeavy("附近有_醫療機構？") "附近有_醫療機構？",
+anyHeavy("附近的捷運站數") "附近的捷運站數",
+anyHeavy("附近的公車站數") "附近的公車站數",
+anyHeavy("附近的火車站數") "附近的火車站數",
+anyHeavy("附近的高鐵站數") "附近的高鐵站數",
+anyHeavy("附近的公共自行車數（實驗中）") "附近的公共自行車數（實驗中）",
+anyHeavy("有身份限制？") "有身份限制？",
+anyHeavy("有性別限制？") "有性別限制？",
+anyHeavy("性別限制") "性別限制",
+anyHeavy("可炊？") "可炊？",
+anyHeavy("可寵？") "可寵？",
+anyHeavy("有產權登記？") "有產權登記？",
+anyHeavy("刊登者類型") "刊登者類型",
+anyHeavy("刊登者編碼") "常見刊登者編碼",
+uniqExact("刊登者編碼") "刊登者數",
+anyHeavy("仲介資訊") "仲介資訊",
+anyHeavy("提供家具_床？") "提供家具_床？",
+anyHeavy("提供家具_桌子？") "提供家具_桌子？",
+anyHeavy("提供家具_椅子？") "提供家具_椅子？",
+anyHeavy("提供家具_電視？") "提供家具_電視？",
+anyHeavy("提供家具_熱水器？") "提供家具_熱水器？",
+anyHeavy("提供家具_冷氣？") "提供家具_冷氣？",
+anyHeavy("提供家具_沙發？") "提供家具_沙發？",
+anyHeavy("提供家具_洗衣機？") "提供家具_洗衣機？",
+anyHeavy("提供家具_衣櫃？") "提供家具_衣櫃？",
+anyHeavy("提供家具_冰箱？") "提供家具_冰箱？",
+anyHeavy("提供家具_網路？") "提供家具_網路？",
+anyHeavy("提供家具_第四台？") "提供家具_第四台？",
+anyHeavy("提供家具_天然瓦斯？") "提供家具_天然瓦斯？",
+min("刊登平台刊登時間") "最早刊登平台刊登時間",
+argMin("首見月租金", "物件首次發現時間") "首見月租金",
+max("價格變動次數") "最大價格變動次數",
+max("在架天數") "最大在架天數",
+max("照片數") "最大照片數",
+anyHeavy("電費計價方式") "電費計價方式",
+anyHeavy("每度電價") "每度電價",
+anyHeavy("水費計價方式") "水費計價方式",
+anyHeavy("收取服務費？") "收取服務費？",
+anyHeavy("仲介服務費（月數）") "仲介服務費（月數）",
+anyHeavy("最短租期（月）") "最短租期（月）",
+anyHeavy("身份要求") "身份要求",
+anyHeavy("法定用途") "法定用途",
+anyHeavy("裝潢程度") "裝潢程度",
+anyHeavy("建物面積") "建物面積",
+anyHeavy("刊登者已驗證？") "刊登者已驗證？",
+anyHeavy("可報稅？") "可報稅？",
+anyHeavy("可入籍？") "可入籍？",
+anyHeavy("接受租金補貼？") "接受租金補貼？",
+anyHeavy("社會住宅？") "社會住宅？",
+anyHeavy("提供家具_桌椅？") "提供家具_桌椅？",
+anyHeavy("平台標籤") "平台標籤"
+from file('dedup-in.csv', CSVWithNames)
+where "建築類型" in (0, 1, 2) and "物件類型" in (0, 1, 2, 3, 4) and "建物樓高" < 90
+and "所在樓層" < 90 and "坪數" < 500 and "每坪租金（含管理費與停車費）" < 15000
+group by if("重複物件群組編碼" is null, concat('id:', toString("物件編號")), "重複物件群組編碼")
+order by "重複物件數" desc, "最大物件編號" desc
+into outfile 'result/deduplicated.csv' format CSVWithNames;
+
+select "租屋平台", count(*) "群組數", sum("重複物件數") "物件數" from file('result/deduplicated.csv', CSVWithNames) group by "租屋平台" format Pretty;

@@ -109,7 +109,13 @@ if ! step_done agg; then
       [ -f "$mz" ] && cp "$mz" "$QDIR/" || ok=0
     done
     if [ $ok = 1 ]; then
-      "$AGG/merge-and-dedup.sh" "$QDIR" "${YEAR}Q${Q}" || exit 1
+      "$AGG/merge-and-dedup.sh" "$QDIR" "${YEAR}Q${Q}"; rc=$?
+      if [ $rc = 3 ]; then
+        # 該季月包新舊 schema 混在一起（1.0 上線那一季）：季包另以重出的月包人工製作，不擋月包出貨
+        echo "!!! 季度聚合跳過：該季月包 schema 版本不一致（見上方訊息）"
+      elif [ $rc != 0 ]; then
+        exit 1
+      fi
       mv "$AGG/[${YEAR}Q${Q}]"*.zip "$DATAS/" 2>/dev/null || true
     else
       echo "!!! 季度聚合跳過：該季月 zip 不齊（缺月照紅色分支敘事處理）"
