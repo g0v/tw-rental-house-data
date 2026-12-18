@@ -8,6 +8,8 @@
 > 程式與架構描述以 `docs/multi-vendor-plan.md`／`docs/architecture-roadmap.md`
 > 為準（§1.1 方案 B 的範圍已在 multi-vendor-plan〈政策資料源的 schema 策略〉
 > 修正並列為待 survey 拍板）。排序結論已摘入 multi-vendor-plan〈候選站評估原則〉。
+> **repo 側註記（2026-12-18）**：本文把 FB 社團列入「明確排除」；2026-12 起 FB 社團已改為
+> 維護者自取的資料來源（見 `docs/facebook-groups-pack-spec.md`），本文內文保留當時判斷、不回改。
 > **定位前提（維護者已拍板）**：TWRH 的定位是**「台灣租屋供給全景」**——涵蓋私部門刊登平台與政策部門（社宅、包租代管、學生賃居）——而非僅「私人租屋市場長期觀測站」。本文件的排序建議即以此定位推導。
 
 ## 0. 給接手者的使用說明
