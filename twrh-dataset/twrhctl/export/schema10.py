@@ -8,7 +8,7 @@
 - **vendor_extra**（snapshot 攜帶的最新一次 detail 的整份 dict）→ 套件的純函數
   `detail_derived.derive_detail_fields` 重算。不落 parsed 欄：規則還在「實驗中」，
   改規則＝重出，不必回填分區。
-- **snapshot 既有欄**：照片數（`imgs`）、重複物件群組編碼（rental/dupkey.py）、在架天數。
+- **snapshot 既有欄**：重複物件群組編碼（rental/dupkey.py）、在架天數。
 - **價格帳**（rental/pricehist.py）：首見月租金、價格變動次數。
 '''
 import json
@@ -22,9 +22,10 @@ DATASET_VERSION = '1.0'
 REMOVE_IN = '1.1'
 SCHEMA_URL = 'https://rentalhouse.g0v.ddio.io/about-data-set/1.0'
 
-# snapshot 讀取端為 1.0 多讀的欄：重的（整份 dict、照片網址）只在建窗時逐批掃過、
-# 當場推導成小值，不留在記憶體
-HEAVY_COLUMNS = ('vendor_extra', 'imgs')
+# snapshot 讀取端為 1.0 多讀的欄：整份 dict 只在建窗時逐批掃過、當場推導成小值，不留在記憶體。
+# 照片數不看 snapshot 的 `imgs`：頁面相簿只給前五張，那一欄的長度封頂在 5（2026-12-18 實測），
+# 真正的張數由 2.6.0 起的 parser 另外讀（dict 的 photo_count），更早的列不出值
+HEAVY_COLUMNS = ('vendor_extra',)
 
 # 0.3 欄位中 1.0 起值恆 `-` 的 14 欄（§3.4）：以 (column, field) 指認
 DEPRECATED = {
@@ -97,9 +98,9 @@ def _plain(value):
     return value
 
 
-def derive_extra(vendor_extra, imgs, crawled_at):
+def derive_extra(vendor_extra, crawled_at):
     '''一戶的重欄 → EXTRA_KEYS 順序的 tuple。vendor_extra 為 None（從未 detail 成功、或
-    2026-09-14 前的列未回補）＝dict 推導欄全 None；照片數另看 imgs。'''
+    2026-09-14 前的列未回補）＝全 None。'''
     # 延後 import：scrapy-tw-rental-house < 2.6.0 沒有這個模組，0.3 路徑不該因此載不進來
     from scrapy_twrh.spiders.rental591.detail_derived import derive_detail_fields
 
@@ -111,11 +112,6 @@ def derive_extra(vendor_extra, imgs, crawled_at):
             for key in EXTRA_KEYS:
                 if key in derived:
                     out[key] = _plain(derived[key])
-    if imgs:
-        try:
-            out['n_imgs'] = len(json.loads(imgs) if isinstance(imgs, str) else imgs)
-        except (TypeError, ValueError):
-            out['n_imgs'] = None
     return tuple(out[key] for key in EXTRA_KEYS)
 
 

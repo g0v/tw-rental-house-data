@@ -55,6 +55,7 @@ EXTRA = {
     'tags': ['可報稅', '租金補貼'],
     'publish_info': ['此房屋在11月28日發佈'],
     'certificate_status': '2',
+    'images': ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'], 'photo_count': 12,
     'service': {'最短租期': '一年', '身份要求': '學生、上班族'},
     'misc': {'電費': ['一度5.5元'], '水費': ['臺水繳費'], '服務費': ['半個月租金'],
              '法定用途': ['見使照'], '裝潢程度': ['簡易裝潢'], '建物坪數': ['13.60坪 (不含公設)']},
@@ -128,7 +129,7 @@ class DupKeyTests(unittest.TestCase):
 class DeriveExtraTests(unittest.TestCase):
     def test_from_stored_dict(self):
         got = dict(zip(schema10.EXTRA_KEYS, schema10.derive_extra(
-            json.dumps(EXTRA, ensure_ascii=False), '["a.jpg", "b.jpg"]', ts(3))))
+            json.dumps(EXTRA, ensure_ascii=False), ts(3))))
         self.assertEqual(got['vendor_posted_at'], '2026-11-28')
         self.assertEqual(got['electricity_fee_type'], 3)
         self.assertEqual(got['electricity_fee_per_kwh'], 5.5)
@@ -144,11 +145,14 @@ class DeriveExtraTests(unittest.TestCase):
         self.assertIs(got['tax_deductible'], True)
         self.assertIs(got['is_social_housing'], False)
         self.assertEqual(got['tags'], '可報稅|租金補貼')
-        self.assertEqual(got['n_imgs'], 2)
+        self.assertEqual(got['n_imgs'], 12)
+        # 2.5.0 以前的 dict 沒有 photo_count：相簿封頂五張，不出值
+        old = {k: v for k, v in EXTRA.items() if k != 'photo_count'}
+        self.assertIsNone(dict(zip(schema10.EXTRA_KEYS, schema10.derive_extra(old, ts(3))))['n_imgs'])
         self.assertIs(type(got['legal_use']), int)   # 不是 IntEnum：3.10 的 str() 會印成員名
 
     def test_without_a_dict_everything_is_blank(self):
-        got = schema10.derive_extra(None, None, ts(3))
+        got = schema10.derive_extra(None, ts(3))
         self.assertEqual(got, tuple(None for _ in schema10.EXTRA_KEYS))
 
 
@@ -214,7 +218,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(a['價格變動次數'], '1')
         self.assertEqual(a['在架天數'], '1')
         self.assertEqual(len(a['重複物件群組編碼']), 16)
-        self.assertEqual(a['照片數'], '1')
+        self.assertEqual(a['照片數'], '12')
         self.assertEqual(a['電費計價方式'], '3')
         self.assertEqual(a['每度電價'], '5.5')
         self.assertEqual(a['收取服務費？'], 'T')

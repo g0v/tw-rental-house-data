@@ -180,7 +180,9 @@ class Command(BaseCommand):
         if all_in_one:
           self.export_everything(from_date, to_date, options['outfile'], source=source,
                                  schema=schema, upload=upload,
-                                 last_day=to_date - timedelta(days=1))
+                                 # --both 的窗比 -t 多一天（這裡的 to_date 已 +1、
+                                 # export_everything 再 +1 當排他上界）——0.3 起的既有行為
+                                 last_day=to_date)
         else:
           if need_uniq:
               raise CommandError('-u（Deduplicated）只有 DB 路徑，twrhctl 不支援（去重交給 csv-aggregator）')

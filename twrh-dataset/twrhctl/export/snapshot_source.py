@@ -161,7 +161,7 @@ class SnapshotWindow:
                 for i in hits:
                     crawled = cell('last_detail_at', i) or cell('crawled_at', i)
                     self._extra[by_idx[i]] = schema10.derive_extra(
-                        cell('vendor_extra', i), cell('imgs', i), crawled)
+                        cell('vendor_extra', i), crawled)
                     version = cell('parser_version', i)
                     if version:
                         self.parser_versions[version] = self.parser_versions.get(version, 0) + 1
