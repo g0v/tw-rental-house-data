@@ -5,11 +5,18 @@
 只採我們自己每日觀測到的月租金，不採平台宣稱的價格歷史（抓資料原則）。每戶四個值：
 第一次觀測到月租金的日期與金額、最後一次觀測到的金額、金額改變的次數。
 
-**不進每晚的寫入路徑**：帳只有每月 1 日的 export 要用，由 export 當場把上一份檢查點
-（`pricehist/<vendor>/<date>.parquet`，date＝帳的 as-of 日）之後的每日 snapshot 重放出來，
-放完存成新的檢查點。沒有任何檢查點＝從 LEDGER_START 重放全部 snapshot（本地沒有的日檔
-自 bucket 拉）。某天的 snapshot 不存在：印 `!!!` 後略過——隔天的觀測仍會記到這次改價，
-少的只是改價落在哪一天。
+**這是例外路徑**（2026-12-18 拍板）：平日這兩個值是 snapshot 的 carry 欄
+（`first_monthly_price`／`n_price_changes`，rental/snapshot.py 每晚遞推）。帳只用在
+carry 欄還不存在的地方——
+- snapshotfold 遇到前日 snapshot 沒有這兩欄（上線那一晚、之後重摺更早的日子）：建 as-of
+  前日的帳當 price_seed；
+- 上線前就關閉、之後又回列的戶（總表那列沒有這兩欄）：查最近一份檢查點；
+- export 遇到窗內沒有這兩欄的列（上線前就不再攜帶的戶、內部重出的 10／11 月）。
+
+帳由上一份檢查點（`pricehist/<vendor>/<date>.parquet`，date＝帳的 as-of 日）之後的每日
+snapshot 重放出來，放完存成新的檢查點。沒有任何檢查點＝從 LEDGER_START 重放全部 snapshot
+（本地沒有的日檔自 bucket 拉）。某天的 snapshot 不存在：印 `!!!` 後略過——隔天的觀測仍會
+記到這次改價，少的只是改價落在哪一天。
 
 LEDGER_START 當天就在 snapshot 裡的戶，我們不知道它更早的價格：`first_price_known`
 對這些戶回 False，「首見月租金」不出值；「價格變動次數」則是 LEDGER_START 以來的次數。
@@ -75,6 +82,26 @@ def write_ledger(ledger, path):
 def read_ledger(path):
     import pyarrow.parquet as pq
     cols = pq.read_table(path, columns=list(COLUMNS)).to_pydict()
+    return {hid: [cols['first_date'][i], cols['first_price'][i],
+                  cols['last_price'][i], cols['n_changes'][i]]
+            for i, hid in enumerate(cols['vendor_house_id'])}
+
+
+def entries_for(vendor_short, as_of, house_ids, bucket=None):
+    '''不晚於 as_of 的最近一份檢查點裡這些戶的帳 {hid: entry}；沒有檢查點回 {}。
+    只把要的戶攤成 python 物件（整份帳五十幾萬戶）。'''
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    as_of = as_of if isinstance(as_of, str) else as_of.isoformat()
+    if not house_ids:
+        return {}
+    existing = sorted(d for d in _checkpoint_dates(vendor_short, bucket) if d <= as_of)
+    if not existing:
+        return {}
+    table = pq.read_table(_fetch_checkpoint(vendor_short, existing[-1], bucket), columns=list(COLUMNS))
+    mask = pc.is_in(table.column('vendor_house_id'), value_set=pa.array(sorted(house_ids), pa.string()))
+    cols = table.filter(mask).to_pydict()
     return {hid: [cols['first_date'][i], cols['first_price'][i],
                   cols['last_price'][i], cols['n_changes'][i]]
             for i, hid in enumerate(cols['vendor_house_id'])}

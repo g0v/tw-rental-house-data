@@ -239,6 +239,53 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(c['首見月租金'], '12000')
         self.assertEqual(c['重複物件群組編碼'], '-')      # 沒有座標不產生鍵
         self.assertEqual(c['在架天數'], '0')
+        self.assertEqual(_tool.window.n_fallback, 3)      # 全是上線前的列：推導欄都由 vendor_extra 補算
+
+    def test_1_0_reads_stored_columns_and_only_recomputes_for_older_rows(self):
+        extra = json.dumps(EXTRA, ensure_ascii=False)
+        stored = dict(
+            detail_parsed_version=3, vendor_posted_at='2026-11-20', n_imgs=7, electricity_fee_type=1,
+            water_fee_type=2, charges_agent_fee=False, min_lease_months=6.0, legal_use=1,
+            decoration_level=0, tenant_requirements='["學生"]', tags='["可入籍"]',
+            tax_deductible=False, household_registration_ok=True, accepts_rent_subsidy=False,
+            is_social_housing=False, first_monthly_price=None, n_price_changes=4)
+        write_snapshot(self.base, '2026-12-02', [
+            # 列上已有推導欄與價格 carry 欄：照列上的出，vendor_extra 與價格帳都不看
+            snapshot_row('100', date='2026-12-02', vendor_extra=extra, last_seen_at=ts(2), **stored),
+            snapshot_row('200', date='2026-12-02', vendor_extra=extra, last_seen_at=ts(2)),
+        ])
+        asked = []
+
+        def ledger():
+            asked.append(1)
+            return {'200': ['2026-11-30', 9000, 12000, 1]}
+        tool, _head, rows = self.export('1.0', ledger)
+        by = {r['物件編號']: r for r in rows}
+
+        a = by['100']
+        self.assertEqual((a['刊登平台刊登時間'], a['照片數'], a['電費計價方式']), ('2026-11-20', '7', '1'))
+        self.assertEqual((a['每度電價'], a['收取服務費？'], a['仲介服務費（月數）']), ('-', 'F', '-'))
+        self.assertEqual((a['最短租期（月）'], a['身份要求'], a['平台標籤']), ('6', '學生', '可入籍'))
+        self.assertEqual((a['法定用途'], a['裝潢程度'], a['可入籍？'], a['可報稅？']), ('1', '0', 'T', 'F'))
+        self.assertEqual((a['首見月租金'], a['價格變動次數']), ('-', '4'))
+
+        b = by['200']                                     # 上線前的 detail：例外路徑
+        self.assertEqual((b['刊登平台刊登時間'], b['照片數'], b['法定用途']), ('2026-11-28', '12', '15'))
+        self.assertEqual((b['首見月租金'], b['價格變動次數']), ('9000', '1'))
+        self.assertEqual((tool.window.n_fallback, tool.window.n_ledger), (1, 1))
+        self.assertEqual(len(asked), 1)                   # 帳用到才建、只建一次
+
+    def test_1_0_never_builds_the_ledger_when_every_row_carries_the_price_columns(self):
+        write_snapshot(self.base, '2026-12-02', [
+            snapshot_row('100', date='2026-12-02', detail_parsed_version=3, electricity_fee_type=0,
+                         first_monthly_price=12000, n_price_changes=0)])
+        os.remove(os.path.join(self.base, 'snapshot', '591', '2026-12-01.parquet'))
+
+        def ledger():
+            raise AssertionError('不該建價格帳')
+        tool, _head, rows = self.export('1.0', ledger)
+        self.assertEqual((rows[0]['首見月租金'], rows[0]['價格變動次數']), ('12000', '0'))
+        self.assertEqual(tool.window.n_fallback, 0)
 
     def test_meta(self):
         tool, head, _rows = self.export('1.0')

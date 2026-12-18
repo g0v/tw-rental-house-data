@@ -189,7 +189,7 @@ class Command(BaseCommand):
           else:
               # to_date 已是窗尾＋1 天（排他），帳的 as-of 是窗尾那天
               tool = RawExport(source=source, schema=schema,
-                               ledger=self.price_ledger(schema, to_date - timedelta(days=1), upload))
+                               ledger=lambda: self.price_ledger(schema, to_date - timedelta(days=1), upload))
 
           tool.print(
               from_date,
@@ -284,7 +284,7 @@ class Command(BaseCommand):
         print('#### Export everything in {} (schema {}) ####'.format(prefix, schema))
         # uniq = UniqExport()
         raw = RawExport(source=source, schema=schema,
-                        ledger=self.price_ledger(schema, last_day, upload))
+                        ledger=lambda: self.price_ledger(schema, last_day, upload))
 
         # export tf raw + json
         raw.print(

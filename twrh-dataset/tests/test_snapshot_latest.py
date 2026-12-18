@@ -155,6 +155,65 @@ class SnapshotFoldTests(unittest.TestCase):
         day4 = fold(day2, [], [dict(self.parsed('a', 'T4d'), vendor_extra='{"k": 2}')], [], '2026-01-18')
         self.assertEqual(day4[0]['vendor_extra'], '{"k": 2}')
 
+    def test_derived_columns_follow_the_latest_v3_detail_even_when_none(self):
+        from rental.snapshot import fold, NOT_FOUND
+        v3 = dict(self.parsed('a', 'T1d'), parsed_version=3, electricity_fee_per_kwh=5.5,
+                  charges_agent_fee=True, legal_use=1)
+        day1 = fold([], [self.stub('a', 'T1')], [v3], [], self.D1)[0]
+        self.assertEqual((day1['electricity_fee_per_kwh'], day1['detail_parsed_version']), (5.5, 3))
+        # 版本 3 的 detail：頁面這次沒寫每度電價＝現況，蓋成 None；一般欄照舊不蓋
+        again = dict(self.parsed('a', 'T2d'), parsed_version=3, electricity_fee_per_kwh=None,
+                     charges_agent_fee=None, legal_use=1, has_parking=None)
+        day2 = fold([dict(day1, has_parking=True)], [], [again], [], self.D2)[0]
+        self.assertIsNone(day2['electricity_fee_per_kwh'])
+        self.assertIsNone(day2['charges_agent_fee'])
+        self.assertTrue(day2['has_parking'])
+        # 版本 2 的 detail（套件退版、舊分區重放）不帶推導欄：不清既有值，但記下版本——
+        # export 看到 < 3 就改從 vendor_extra 補算
+        old = dict(self.parsed('a', 'T2d'), parsed_version=2)
+        day2b = fold([day1], [], [old], [], self.D2)[0]
+        self.assertEqual((day2b['electricity_fee_per_kwh'], day2b['detail_parsed_version']), (5.5, 2))
+        # 沒有 detail 的日子整組沿用
+        day3 = fold([day1], [self.stub('a', 'T3')], [], [], '2026-01-17')[0]
+        self.assertEqual((day3['legal_use'], day3['detail_parsed_version']), (1, 3))
+
+    def test_price_carry_counts_changes_from_first_observed_price(self):
+        from rental.snapshot import fold, NOT_FOUND
+        day1 = fold([], [self.stub('a', 'T1', price=10000)], [], [], self.D1)[0]
+        self.assertEqual((day1['first_monthly_price'], day1['n_price_changes']), (10000, 0))
+        day2 = fold([day1], [self.stub('a', 'T2', fp='f2', price=9000)], [], [], self.D2)[0]   # list 改價
+        day3 = fold([day2], [], [], [], '2026-01-17')[0]                                        # carry
+        day4 = fold([day3], [], [self.parsed('a', 'T4d', price=9500)], [], '2026-01-18')[0]     # detail 改價
+        day5 = fold([day4], [self.stub('a', 'T5', fp='f2', price=9500)], [], [], '2026-01-19')[0]
+        self.assertEqual([r['n_price_changes'] for r in (day2, day3, day4, day5)], [1, 1, 2, 2])
+        self.assertEqual(day5['first_monthly_price'], 10000)
+        # 還沒有月租金的列（只有成交事件的空白列）：兩欄留空，等第一次觀測
+        blank = fold([], [], [], [{'vendor_house_id': 'z', 'seen_at': 'T1', 'deal_time': 'T1',
+                                   'n_day_deal': 3}], self.D1)[0]
+        self.assertEqual((blank['first_monthly_price'], blank['n_price_changes']), (None, None))
+
+    def test_price_carry_picks_up_from_the_ledger_where_yesterday_has_none(self):
+        from rental.snapshot import fold, NOT_FOUND
+        bare = {k: v for k, v in fold([], [self.stub('a', 'T1', price=10000)], [], [], self.D1)[0].items()
+                if k not in ('first_monthly_price', 'n_price_changes')}   # 上線前的 snapshot 列
+        seed = {'a': ['2026-09-05', 12000, 10000, 2]}
+        same = fold([dict(bare)], [], [], [], self.D2, price_seed=seed)[0]
+        self.assertEqual((same['first_monthly_price'], same['n_price_changes']), (12000, 2))
+        moved = fold([dict(bare)], [self.stub('a', 'T2', fp='f2', price=9000)], [], [], self.D2,
+                     price_seed=seed)[0]
+        self.assertEqual((moved['first_monthly_price'], moved['n_price_changes']), (12000, 3))
+        # 2026-09-01（帳的第一天）就在架：首見金額不可知
+        day_one = fold([dict(bare)], [], [], [], self.D2,
+                       price_seed={'a': ['2026-09-01', 12000, 10000, 2]})[0]
+        self.assertEqual((day_one['first_monthly_price'], day_one['n_price_changes']), (None, 2))
+        # 帳拿不到：次數從 0 起、首見金額留空（不把今天的價格當首見）
+        lost = fold([dict(bare)], [self.stub('a', 'T2', fp='f2', price=9000)], [], [], self.D2)[0]
+        self.assertEqual((lost['first_monthly_price'], lost['n_price_changes']), (None, 1))
+        # 上線前關閉、之後回列的戶：昨日列來自總表（沒有這兩欄），帳上是最後已知值
+        back = fold([], [self.stub('a', 'T4', price=9500)], [], [], '2026-01-18',
+                    closed_rows={'a': dict(bare, deal_status=NOT_FOUND)}, price_seed=seed)[0]
+        self.assertEqual((back['first_monthly_price'], back['n_price_changes']), (12000, 3))
+
     def test_deal_sticky_and_vendor_event_wins(self):
         from rental.snapshot import fold, DEAL, NOT_FOUND
         day1 = fold([], [self.stub('x', 'T1'), self.stub('y', 'T1'), self.stub('z', 'T1')],

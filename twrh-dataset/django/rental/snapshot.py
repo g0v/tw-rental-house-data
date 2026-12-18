@@ -49,12 +49,19 @@ House（現值＝最新 snapshot）。
   snapshotcheck 的 deal_only_rows；回列戶整列空白是 S3c dry-run 挖出的第二個缺陷）。
   days_absent 依兩列日期差遞推。
 - 成交段語意（deals 事件勝、inferred、n_day_deal 推導）在 rental/deals.py
+- **推導欄**（contracts.DERIVED_FIELDS，parsed_version 3 起）：版本 3 的 detail 列對這些欄
+  None 也照蓋（「None 不蓋既有值」的例外，理由見 contracts）；`detail_parsed_version` 記
+  上次 detail 那列的版本
+- **價格兩欄**（schema 1.0）：`first_monthly_price`＝這戶第一次有月租金時的金額，
+  `n_price_changes`＝之後每次「今日月租金≠昨日列的月租金」加一（list 改價與 detail 都算）。
+  昨日列沒有這兩欄（上線前的 snapshot、上線前就關閉又回列的戶）＝由呼叫端給的
+  price_seed（rental/pricehist.py 的帳）接上；也沒有帳＝次數從 0 起、首見金額不可知
 
 不 import Django。
 '''
 from datetime import date as date_cls
 
-from rental import contracts, deals
+from rental import contracts, deals, pricehist
 
 OPENED, NOT_FOUND, DEAL = 0, 1, 2   # rental.enums.DealStatusType 的整數值（只增不改）
 
@@ -67,6 +74,31 @@ _CLOSURE_BLANK = [name for name in _PARSED_COPY
                   if name not in ('deal_status', 'crawled_at', 'parser_version')]
 # detail 列即使是 None 也照寫的欄：狀態與時間戳由 detail 決定；其餘 None＝「這次沒看到」不蓋舊值
 _DETAIL_ALWAYS = ('deal_status', 'deal_time', 'n_day_deal', 'crawled_at', 'parser_version')
+_DERIVED = frozenset(contracts.DERIVED_NAMES)
+DERIVED_SINCE = 3   # parsed_version：這版起 detail 列帶推導欄
+
+
+def _apply_price(row, yesterday, seed):
+    '''價格兩欄的一階遞迴（規則見模組說明）。seed＝pricehist 帳的一筆或 None。'''
+    price = row.get('monthly_price')
+    prev_price = yesterday.get('monthly_price') if yesterday is not None else None
+    if row.get('n_price_changes') is None:
+        if seed is not None:
+            first_date, first_price, last_price, n_changes = seed
+            row['n_price_changes'] = n_changes
+            row['first_monthly_price'] = first_price if first_date > pricehist.LEDGER_START else None
+            if prev_price is None:
+                prev_price = last_price
+        elif yesterday is not None and prev_price is not None:
+            row['n_price_changes'] = 0      # 早就在架、卻沒有帳：首見金額不可知
+        elif price is not None:
+            row['n_price_changes'] = 0
+            row['first_monthly_price'] = price
+            return
+        else:
+            return
+    if price is not None and prev_price is not None and price != prev_price:
+        row['n_price_changes'] += 1
 
 
 def _recompute_per_ping(row):
@@ -132,7 +164,8 @@ def _day_gap(date_str, prev_date):
         return 1
 
 
-def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', closed_rows=None):
+def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', closed_rows=None,
+         price_seed=None):
     '''回傳今日 snapshot 列（list of dict，依 vendor_house_id 排序）。
     closed_rows：{hid: 這戶最後已知的一列}（S3c 總表或近幾天 snapshot），對「今日有任何訊號
     （stub／parsed／deals）但昨日不在 snapshot」的戶當昨日列用（見模組說明）。'''
@@ -141,6 +174,7 @@ def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', clo
     parsed_by = _latest(parsed_rows, 'crawled_at')
     deal_by = _latest(deal_events, 'seen_at')
     closed_rows = closed_rows or {}
+    price_seed = price_seed or {}
 
     out = []
     for hid in sorted(set(prev) | set(stub_by) | set(parsed_by) | set(deal_by)):
@@ -176,12 +210,15 @@ def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', clo
             if stub is not None:
                 # 同日在 list：list 給的欄（rough_address 等 detail 從不帶的）先落，detail 再覆蓋
                 _apply_list_fields(row, stub)
+            derived = (parsed.get('parsed_version') or 0) >= DERIVED_SINCE
             for name in _PARSED_COPY:
                 if name not in parsed:
                     continue
-                if parsed[name] is None and name not in _DETAIL_ALWAYS:
+                if parsed[name] is None and name not in _DETAIL_ALWAYS \
+                        and not (derived and name in _DERIVED):
                     continue   # None＝這次沒看到，不蓋既有值（2026-09-19）
                 row[name] = parsed[name]
+            row['detail_parsed_version'] = parsed.get('parsed_version')
             row['source'] = 'detail'
             row['last_detail_at'] = parsed.get('crawled_at')
             row['fingerprint_at_last_detail'] = row.get('last_fingerprint')
@@ -216,6 +253,7 @@ def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', clo
         elif yesterday is not None:
             row['days_absent'] = (yesterday.get('days_absent') or 0) + gap
 
+        _apply_price(row, yesterday, price_seed.get(hid))
         deals.apply_deal(row, deal)   # vendor 事件永遠勝（#229）；inferred／n_day_deal 推導見 deals.py
         out.append(row)
     return out

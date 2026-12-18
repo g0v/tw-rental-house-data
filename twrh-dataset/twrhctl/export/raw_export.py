@@ -132,8 +132,10 @@ class RawExport(Export):
         self.schema = schema
         self.ledger = ledger
         self.window = None
+        self.extra_columns = []
         if schema == '1.0':
             from . import schema10
+            self.extra_columns = list(schema10.SNAPSHOT_COLUMNS)
             # class 層的 Field 物件各實例共用——標 deprecated 前先複製，否則同一行程裡
             # 之後的 0.3 實例（年度包、exportcheck）也會跟著出 '-'
             for i, header in enumerate(self.headers):
@@ -160,8 +162,12 @@ class RawExport(Export):
         window = snapshot_source.SnapshotWindow(
             from_date, to_date, vendor='591',
             vendor_id=vendor.id if vendor else None,
-            columns=self.snapshot_columns, schema=self.schema, ledger=self.ledger)
+            columns=self.snapshot_columns + self.extra_columns, schema=self.schema,
+            ledger=self.ledger)
         self.window = window
+        if self.schema == '1.0':
+            print('---- schema 1.0：{} 戶的推導欄由 vendor_extra 補算（上線前的 detail）----'.format(
+                window.n_fallback))
         print('---- snapshot 路徑：{} 天分區、{} 戶（列序＝物件編號遞減）----'.format(
             len(window.days), len(window)))
         return Paginator(window, self.page_size)

@@ -30,7 +30,7 @@ from datetime import date as date_cls, datetime, timedelta
 
 from twrhctl.base import BaseCommand, CommandError
 
-from rental import artifacts, snapshot
+from rental import artifacts, pricehist, snapshot
 from rental import vendors
 from rental.raws import vendor_dirname
 
@@ -153,8 +153,10 @@ class Command(BaseCommand):
             lookback = int(os.environ.get('TWRH_DEAL_LOOKBACK_DAYS', '7'))   # 同 vendor profile 預設
             closed_rows = artifacts.find_closed_rows(short, orphans, prev_day.isoformat(), lookback, read_bucket)
         n_orphans, n_closed = len(orphans), len(closed_rows)
+        price_seed = self.price_seed(short, prev_day, prev_rows, closed_rows, read_bucket, bucket)
         rows = snapshot.fold(prev_rows, stubs, parsed, deals, date_str, vendor=short,
-                             closed_rows=closed_rows)
+                             closed_rows=closed_rows, price_seed=price_seed)
+        del price_seed
         del closed_rows
         del prev_rows, stubs, parsed, deals   # fold 已 pop 掉昨日列；放掉輸入，寫檔前騰記憶體
         by_source = {}
@@ -170,6 +172,26 @@ class Command(BaseCommand):
             print('    houses with signals today but not in {} snapshot: {} (recovered from {}: {}, '
                   'blank rows: {})'.format(prev_day, n_orphans, recovered_from, n_closed, n_orphans - n_closed))
         self.upload(bucket, short, day, path)
+
+    def price_seed(self, short, prev_day, prev_rows, closed_rows, read_bucket, bucket):
+        '''價格兩欄的例外路徑（rental/pricehist.py）：昨日列沒有 carry 欄的戶，從價格帳接上。
+
+        - 前日 snapshot 整份沒有這兩欄（上線那一晚、重摺更早的日子）：建 as-of 前日的帳
+          （自上一份檢查點重放；存成新檢查點），取前日全部戶。
+        - 平日：只有「上線前就關閉、今日又有訊號」的戶（總表那列沒有這兩欄）要查，
+          查最近一份檢查點——那些戶在檢查點之後沒再出現過，帳上就是最後已知值。
+        帳拿不到不擋摺疊：次數從 0 起、首見金額留空（snapshot.fold 的保守路徑），印 !!!。'''
+        need = {hid for hid, row in closed_rows.items() if row.get('n_price_changes') is None}
+        try:
+            if prev_rows and all('n_price_changes' not in row for row in prev_rows[:1]):
+                print('=== snapshot {}: {} 沒有價格 carry 欄，由價格帳接上'.format(short, prev_day))
+                pricehist.build(short, prev_day, read_bucket=read_bucket, upload_bucket=bucket)
+                need |= {row['vendor_house_id'] for row in prev_rows}
+            return pricehist.entries_for(short, prev_day, need, read_bucket)
+        except Exception as err:  # noqa: BLE001
+            print('!!! 價格帳拿不到（{} 戶的價格變動次數從 0 起、首見月租金留空）：{!r}'.format(
+                len(need), err))
+            return {}
 
     def upload(self, bucket, short, day, path):
         if not bucket:

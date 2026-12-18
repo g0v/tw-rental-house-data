@@ -63,11 +63,15 @@ class SnapshotWindow:
 
     def __init__(self, from_date, to_date, vendor='591', vendor_id=None,
                  columns=None, sort_desc=True, schema='0.3', ledger=None):
-        # schema '1.0'：建窗時另掃 vendor_extra／imgs 推導新欄位（schema10.py）；
-        # ledger＝價格帳（rental/pricehist.py），None＝兩個價格欄不出值
+        # schema '1.0'：新欄位平日直接讀 snapshot 列；列上沒有的（上線前的 detail）才在建窗時
+        # 掃 vendor_extra 補算（schema10.py 的例外路徑）。
+        # ledger＝價格帳（rental/pricehist.py）或回傳它的零引數函數（用到才建），列上沒有價格
+        # carry 欄時才查；None＝那些列兩個價格欄不出值
         self.schema = schema
         self.ledger = ledger
-        self._extra = {}         # house_id -> schema10.EXTRA_KEYS 順序的 tuple
+        self._extra = {}         # 例外路徑：house_id -> schema10.EXTRA_KEYS 順序的 tuple
+        self.n_fallback = 0      # 走例外路徑補算推導欄的戶數
+        self.n_ledger = 0        # 查價格帳的戶數
         self.parser_versions = {}
         self.vendor = vendor
         self.vendor_id = vendor_id
@@ -122,7 +126,12 @@ class SnapshotWindow:
             rows = by_day.get(date_str)
             if not rows:
                 continue
-            table = pq.read_table(path, columns=self._columns)
+            columns = self._columns
+            if columns is not None:
+                # 舊日檔沒有後來才加的欄（1.0 的推導欄／價格 carry 欄）
+                have = set(pq.read_schema(path).names)
+                columns = [c for c in columns if c in have]
+            table = pq.read_table(path, columns=columns)
             idx = [i for _hid, i in rows]
             table = table.take(idx)
             keep_local = []
@@ -131,7 +140,20 @@ class SnapshotWindow:
                     keep_local.append(local)
                     kept.append((hid, date_str, len(keep_local) - 1))
             if self.schema == '1.0':
-                self._derive_extra(path, [(rows[local][0], rows[local][1]) for local in keep_local])
+                from . import schema10
+
+                def col(name):
+                    return table.column(name).to_pylist() if name in table.column_names \
+                        else [None] * table.num_rows
+                detail_versions, parser_versions = col('detail_parsed_version'), col('parser_version')
+                for local in keep_local:
+                    version = parser_versions[local]
+                    if version:
+                        self.parser_versions[version] = self.parser_versions.get(version, 0) + 1
+                stale = [(rows[local][0], rows[local][1]) for local in keep_local
+                         if schema10.needs_fallback(detail_versions[local])]
+                self.n_fallback += len(stale)
+                self._derive_extra(path, stale)
             # 空 list 會被 pyarrow 推成 null 型別的索引，take 沒有那個 kernel——某一天沒有任何戶
             # 通過窗選時（小窗、測試資料、剛冷啟）整支 export 會炸；明講型別
             self._tables[date_str] = table.take(pa.array(keep_local, type=pa.int64()))
@@ -146,8 +168,8 @@ class SnapshotWindow:
         by_idx = {i: hid for hid, i in wanted}
         pf = pq.ParquetFile(path)
         have = set(pf.schema_arrow.names)
-        columns = [c for c in schema10.HEAVY_COLUMNS + ('last_detail_at', 'crawled_at',
-                                                        'parser_version') if c in have]
+        columns = [c for c in schema10.HEAVY_COLUMNS + ('last_detail_at', 'crawled_at')
+                   if c in have]
         offset = 0
         for batch in pf.iter_batches(batch_size=2000, columns=columns):
             n = batch.num_rows
@@ -162,9 +184,6 @@ class SnapshotWindow:
                     crawled = cell('last_detail_at', i) or cell('crawled_at', i)
                     self._extra[by_idx[i]] = schema10.derive_extra(
                         cell('vendor_extra', i), crawled)
-                    version = cell('parser_version', i)
-                    if version:
-                        self.parser_versions[version] = self.parser_versions.get(version, 0) + 1
             offset += n
 
     def _in_window(self, table, local, hid):
@@ -238,9 +257,14 @@ class SnapshotWindow:
         if self.schema == '1.0':
             from . import schema10
             hid = raw['vendor_house_id']
-            schema10.decorate_row(row, raw, self._extra.get(hid),
-                                  self.ledger.get(hid) if self.ledger is not None else None)
+            schema10.decorate_row(row, raw, self._extra.get(hid), lambda: self._ledger_entry(hid))
         return row
+
+    def _ledger_entry(self, hid):
+        if callable(self.ledger):
+            self.ledger = self.ledger()   # 用到才建（平日每一列都有 carry 欄，不必建）
+        self.n_ledger += 1
+        return self.ledger.get(hid) if self.ledger is not None else None
 
 
 def decorate_json_keys(row, headers):

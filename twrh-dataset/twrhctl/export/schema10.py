@@ -4,12 +4,14 @@
 把 deprecated 的 14 欄值固定成 `-`；`--schema 0.3` 走的是完全沒有這個模組的舊路徑
 （2026 年度包維持 0.3，§3.9）。
 
-新欄位的三個來源：
-- **vendor_extra**（snapshot 攜帶的最新一次 detail 的整份 dict）→ 套件的純函數
-  `detail_derived.derive_detail_fields` 重算。不落 parsed 欄：規則還在「實驗中」，
-  改規則＝重出，不必回填分區。
-- **snapshot 既有欄**：重複物件群組編碼（rental/dupkey.py）、在架天數。
-- **價格帳**（rental/pricehist.py）：首見月租金、價格變動次數。
+新欄位的來源（2026-12-18 拍板：每晚算好存下來，export 只讀；重算是例外）：
+- **snapshot 的推導欄**（contracts.DERIVED_FIELDS，parsed_version 3 起每晚由套件算好落地）
+  與**價格 carry 欄**（first_monthly_price／n_price_changes，每晚摺疊遞推）：直接讀。
+- **由已存欄位算**：重複物件群組編碼（rental/dupkey.py）、在架天數。
+- **例外路徑**——列上沒有上面那些欄（`detail_parsed_version` < 3：上線前的 detail、內部
+  重出的 10／11 月；`n_price_changes` 為 NULL）才補算：推導欄由 snapshot 攜帶的
+  `vendor_extra` 經套件的純函數 `detail_derived.derive_detail_fields` 重算，價格兩欄查
+  價格帳（rental/pricehist.py）。1.1 拿掉。
 '''
 import json
 from datetime import date, datetime
@@ -22,7 +24,7 @@ DATASET_VERSION = '1.0'
 REMOVE_IN = '1.1'
 SCHEMA_URL = 'https://rentalhouse.g0v.ddio.io/about-data-set/1.0'
 
-# snapshot 讀取端為 1.0 多讀的欄：整份 dict 只在建窗時逐批掃過、當場推導成小值，不留在記憶體。
+# 例外路徑多讀的欄：整份 dict 只在建窗時逐批掃過、當場推導成小值，不留在記憶體。
 # 照片數不看 snapshot 的 `imgs`：頁面相簿只給前五張，那一欄的長度封頂在 5（2026-12-18 實測），
 # 真正的張數由 2.6.0 起的 parser 另外讀（dict 的 photo_count），更早的列不出值
 HEAVY_COLUMNS = ('vendor_extra',)
@@ -77,7 +79,7 @@ def new_fields(enums):
     ]
 
 
-# vendor_extra 推導出來、要留到出列時的欄（順序固定，建窗時存成 tuple 省記憶體）
+# 推導欄（＝contracts.DERIVED_NAMES；順序固定，例外路徑建窗時存成 tuple 省記憶體）
 EXTRA_KEYS = (
     'vendor_posted_at', 'electricity_fee_type', 'electricity_fee_per_kwh',
     'water_fee_type', 'charges_agent_fee', 'agent_fee_months', 'min_lease_months',
@@ -92,6 +94,8 @@ def _plain(value):
         return value
     if isinstance(value, int):
         return int(value)      # IntEnum → int（3.10 的 str(IntEnum) 會印成員名）
+    if isinstance(value, float) and value.is_integer():
+        return int(value)      # 12.0 → 12：parquet 的 F64 欄與套件算出的 int 出同一個字
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if isinstance(value, (list, tuple)):
@@ -116,6 +120,28 @@ def derive_extra(vendor_extra, crawled_at):
     return tuple(out[key] for key in EXTRA_KEYS)
 
 
+DERIVED_SINCE = 3   # parsed_version：這版起 snapshot 列上有推導欄
+# 1.0 多讀的 snapshot 欄
+SNAPSHOT_COLUMNS = EXTRA_KEYS + ('detail_parsed_version', 'first_monthly_price',
+                                 'n_price_changes', 'parser_version')
+_JSON_LISTS = ('tenant_requirements', 'tags')
+
+
+def needs_fallback(detail_parsed_version):
+    return (detail_parsed_version or 0) < DERIVED_SINCE
+
+
+def stored_extra(raw):
+    '''snapshot 列上已存的推導欄 → EXTRA_KEYS 順序的 tuple（list 欄存的是 JSON 字串）。'''
+    out = []
+    for key in EXTRA_KEYS:
+        value = raw.get(key)
+        if key in _JSON_LISTS and isinstance(value, str):
+            value = json.loads(value)
+        out.append(_plain(value))
+    return tuple(out)
+
+
 def days_listed(first_seen, updated, deal_time):
     '''首見到成交日（有的話）或最後更新的天數；任一端缺就是 None。'''
     end = deal_time or updated
@@ -125,17 +151,25 @@ def days_listed(first_seen, updated, deal_time):
     return days if days >= 0 else None
 
 
-def decorate_row(row, raw, extra, ledger_entry):
-    '''把 1.0 新欄位放進 export 列（key＝Field.source）。'''
+def decorate_row(row, raw, fallback_extra, ledger_entry):
+    '''把 1.0 新欄位放進 export 列（key＝Field.source）。
+    fallback_extra：例外路徑從 vendor_extra 補算的 tuple（列上已有推導欄時不看）；
+    ledger_entry：零引數函數，列上沒有價格 carry 欄時才呼叫、回價格帳的一筆或 None。'''
+    extra = fallback_extra if needs_fallback(raw.get('detail_parsed_version')) else stored_extra(raw)
     for key, value in zip(EXTRA_KEYS, extra or ()):
         row['x_' + key] = value
     row['x_dup_key'] = dupkey.dup_key(raw)
     row['x_days_listed'] = days_listed(raw.get('first_seen_at'), row.get('updated'),
                                        raw.get('deal_time'))
-    if ledger_entry is not None:
-        row['x_n_price_changes'] = ledger_entry[pricehist.N_CHANGES]
-        if pricehist.first_price_known(ledger_entry):
-            row['x_first_monthly_price'] = ledger_entry[pricehist.FIRST_PRICE]
+    if raw.get('n_price_changes') is not None:
+        row['x_n_price_changes'] = raw['n_price_changes']
+        row['x_first_monthly_price'] = raw.get('first_monthly_price')
+        return row
+    entry = ledger_entry()
+    if entry is not None:
+        row['x_n_price_changes'] = entry[pricehist.N_CHANGES]
+        if pricehist.first_price_known(entry):
+            row['x_first_monthly_price'] = entry[pricehist.FIRST_PRICE]
     return row
 
 
