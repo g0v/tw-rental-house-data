@@ -74,7 +74,7 @@ poetry run python -m twrhctl latestfold [--date] [--bootstrap --from D1 --to D2]
 poetry run python -m twrhctl manifest            # manifests/<date>/{list,detail,deals,snapshot}.json（由分區檔算，source: partitions）
 poetry run python -m twrhctl qualitycheck        # quality/assertions.yaml × manifest 斷言，單一 Slack 通道（錯誤也進 Sentry）
 poetry run python -m twrhctl localprune [--dry-run]  # EFS 清理（prune stage）：早於 7 天且 S3 同 key 同大小才刪；snapshot 留上月 1 日起（export 只讀本地）；不碰 queue
-poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名
+poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.0|0.3（預設 1.0，TWRH_EXPORT_SCHEMA=0.3 是停損開關）、--no-upload
 poetry run python -m twrhctl monthreport         # 月報 quality gate：疊 manifest 出月窗（0=綠、2=紅）
 poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh 用）
 
@@ -109,6 +109,7 @@ Needs `clickhouse local` on PATH.
 ```bash
 ./merge-and-dedup.sh <source-dir-of-monthly-raw-zips> <prefix e.g. 2025Q1>
 ./dedup-single.sh "<path to [YYYYMM][CSV][Raw] TW-Rental-Data.zip>"
+# 月包帶 _meta.json＝schema 1.0，兩支腳本自動改走 dedup-1.0.sql／merge-raw-1.0.sql；同季新舊月包混在一起 exit 3
 ./check.sh <zip-or-csv>   # verify CSV/JSON counts, inject 編碼表
 ```
 
@@ -316,6 +317,13 @@ Set it manually (or use `flow.py run --date`) when re-running part of a pipeline
 - Schema 單一定義在 `django/rental/contracts.py`（只增不改；取代舊 models.py）：list stub、parsed 列
   （GenericHouseItem 全欄＋`parser_version`；座標拆 `rough_lat`／`rough_lng`、author 只留雜湊、JSON 欄存字串）、
   deal event、snapshot（parsed 全欄＋carry 欄）、latest。
+- **Schema 1.0 的欄位每晚算好落地，export 只讀**（2026-12-18 拍板；重算是例外）：
+  套件 2.6.0 起 detail item 帶推導欄（`rental591/detail_derived.py`，raw dict 的純函數）→ parsed
+  `DERIVED_FIELDS`（parsed_version 3；版本 3 的 detail 列對這些欄 **None 也照蓋**，是「None 不蓋既有值」的例外）
+  → snapshot／總表攜帶；價格兩欄（`first_monthly_price`／`n_price_changes`）是 snapshot fold 的 carry 欄。
+  例外路徑只給還沒有這些欄的列：export 對 `detail_parsed_version` < 3 的列從 `vendor_extra` 補算、對沒有價格
+  carry 欄的列查價格帳（`rental/pricehist.py`，檢查點 `pricehist/<vendor>/<date>.parquet`）；snapshotfold 遇到
+  前日 snapshot 沒有價格欄（上線那一晚）自動建帳接上。新欄位的每日填充率在 detail manifest（`fill_rate.*`）。
 - Deal status is sticky: once a house is `DEAL`, a later `NOT_FOUND` does not overwrite it（fold 的成交段在
   `rental/deals.py`：deals 事件勝、inferred 語意、n_day_deal 推導）。
 - 關閉／成交當天那列保留最後已知狀態（2026-09-12 拍板）：fold 對 404 關閉列（pipeline 寫的只帶 deal_status
