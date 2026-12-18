@@ -1,6 +1,8 @@
 # Schema 下一版草案：內部契約 v2 與對外資料集 1.0
 
-> **這是草稿，公開徵求意見中（RFC）。** 目標生效日 2026-11-01（202610 月包）。
+> **時程更新（2026-12-18）**：1.0 沒有趕上原訂的 2026-11-01，改隨 **202612 月包（2027-01-01 發布）** 生效，
+> 涵蓋 12 月月包與 2026Q4 季包；**2026 年度包維持 0.3**（理由見 §3.9）。
+> **這是草稿，公開徵求意見中（RFC）。** 原訂生效日 2026-11-01（202610 月包）。
 > 對欄位、命名、編碼、deprecated 名單、錯誤說明方式有任何意見，請到 RFC issue 留言：
 > https://github.com/g0v/tw-rental-house-data/issues/238 （另開 issue 請以「schema 1.0:」開頭）。
 > **預計 10 月中定案**，之後只收「錯誤」不收「改設計」。
@@ -112,14 +114,14 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 | `n_price_changes` | I32 | `len(price_history) - 1` |
 | `first_monthly_price` | I64 | 首見價 |
 | `days_listed` | I32 | 首見到今日（或關閉／成交日）的天數，由 `first_seen_at` 推導；與 vendor 的 `n_day_deal` 並列 |
-| `dup_key` | STR | 重複物件群組鍵＝sha1(vendor 中立欄：top_region、sub_region、property_type、building_type、floor、total_floor、floor_ping 取一位小數、apt_feature_code、rough_lat／rough_lng 取四位)[:16]。0.3 dedup 的「全欄相同」改為可重現的顯式鍵 |
+| `dup_key` | STR | 重複物件群組鍵＝sha1(vendor 中立欄：top_region、sub_region、property_type、building_type、floor、total_floor、floor_ping 取一位小數、apt_feature_code、rough_lat／rough_lng 取四位)[:16]。0.3 dedup 的「全欄相同」改為可重現的顯式鍵。**空值規則**（#238 建議，沿用 `tools/dup_key_survey.py` 的量測實作）：`rough_lat`、`rough_lng`、`floor_ping` 任一為 NULL 就不產生鍵（`dup_key` 為 NULL）；其餘組件為 NULL 時以空字串序列化；組件依上列順序以 `\|` 串接後取雜湊 |
 | `relist_of` | STR | 同 `dup_key` 且（同 `author_key` 或 `img_keys` 有交集）的前一戶 `vendor_house_id`；只指前一戶，鏈由讀取端展開。**內部先算、公開留 1.1**（拍板）：重刊偵測演算法先在 snapshot 上跑並量誤判率，見 §2.7 |
 
 ### 2.6 pipeline 與寫入端連動（寫入路徑變更，各自單獨一晚上線）
 
 1. list item 停產 `facilities`；`can_cook`／`allow_pet` 只在 tag 明示時設 True、不設 False（現行即如此）。
 2. detail item 不帶 `rough_address` key（parser 目前本就不抓），避免 None 覆寫。
-3. `vendor_house_url` 由 vendor profile 樣板生成（`https://rent.591.com.tw/{id}`）。
+3. `vendor_house_url` 由 vendor profile 樣板生成（`https://rent.591.com.tw/{id}`）。樣板是否仍可連，由每晚的站方探測（`twrh probe`）抽樣驗證，不放在出貨檢查——出貨流程不對站方發請求（#238 建議）。
 4. package 端：parser 補 §2.2 欄位到 raw dict，`GenericHouseItem` 加對應 Field（發版 2.6.0）；`twrh survey` 的填充率報告與 baseline 跟著加欄。
 5. DB 側（雙軌期仍是真相）：`House`／`HouseTS` 加同名欄（migration）；S4／S3 切換後由 snapshot 接手。
 6. 回填：raw 日包自 2026-09-04 起 `rerun_from_raws --parquet-dir` 重放產 parsed v2 分區；DB 的 facilities 現值以 `rerun --commit` 修復。9/4 之前無 raw，新欄位恆 NULL。
@@ -130,6 +132,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 - **重複（同一時點多筆刊登同一物件）**：`dup_key` 顯式鍵取代 0.3 的「全欄相同」。先量：同 `dup_key` 的群組大小分布、群組內價格與刊登者是否一致、跨 vendor 是否可比（鍵不含 vendor）。門檻：群組內 monthly_price 相同比率、`author_key` 相同比率各報一個數。
 - **重刊（同一物件跨時間反覆上架）**：候選規則＝同 `dup_key` ＋（同 `author_key` 或 `img_keys` 交集≥1）＋前一戶已關閉或成交。量：重刊率（分母＝當月新戶）、重刊間隔分布、與 9/6 手工樣本 74% 的差距。照片雜湊先用 URL 去尺寸後綴的 sha1，之後再評估 pHash（要下載縮圖）。
+- **空值量測**（#238 建議）：報「無法產生 `dup_key` 的比例」與「鍵中含空組件的比例」。
 - **輸出**：先只在 snapshot 內部欄與 quality manifest 報數，跑滿一個月、誤判率可解釋後，1.1 公開 `疑似重刊自`。
 - **不做**：機器學習判重；語意仍是可列舉、可重現的規則（0.3 的精神）。
 
@@ -149,6 +152,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 ```json
 {
   "dataset_version": "1.0",
+  "encoding": "utf-8",
   "kind": "raw",
   "period": "2026-10",
   "generated_at": "2026-11-01T07:00:00+08:00",
@@ -156,13 +160,18 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
   "rows": 123456,
   "schema_url": "https://rentalhouse.g0v.ddio.io/about-data-set/1.0",
   "codebook_url": "https://rentalhouse.g0v.ddio.io/about-data-set/1.0#編碼表",
-  "fields": {"刊登平台刊登時間": "experimental", "附近的公共自行車數": "deprecated", "月租金": "stable"},
+  "fields": {"刊登平台刊登時間": {"status": "experimental"},
+             "附近的公共自行車數": {"status": "deprecated", "remove_in": "1.1"},
+             "月租金": {"status": "stable"}},
   "known_issues": [
     {"id": "facilities-list-overwrite", "fields": ["提供家具_*"], "period": ["2026-03", "2026-10"],
      "url": "https://rentalhouse.g0v.ddio.io/quality-issues/facilities-list-overwrite"}
   ]
 }
 ```
+
+- `fields` 每欄一個物件：`status`（experimental／stable／deprecating／deprecated），deprecated 的欄位另帶 `remove_in`（預定移除的版本），讓下游程式能提前處理（#238 建議）。
+- `encoding` 固定 `utf-8`。**CSV 不加 BOM**（2026-12-18 拍板）：第一欄是「物件編號」，帶 BOM 時不少讀取方式會把欄名讀成 `\ufeff物件編號`，壞的是主鍵；2018 年至今的檔都不帶，跨期合併會遇到兩種檔；Excel 開啟方式在資料集說明頁提供匯入教學。
 
 ### 3.3 新增欄位（皆 nullable，缺值 `-`；1.0 全部標「實驗中」）
 
@@ -247,6 +256,14 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 - 抓資料原則（§0）與「不公開」清單（§3.6）對預覽資料集同樣適用。
 - 第一個預覽資料集：臉書租屋社團（規格見 `facebook-groups-pack-spec.md`）。它的一列是「一則貼文中的一個出租單位」、只追蹤三天、沒有成交訊號、欄位由語言模型自原文抽取，與 591 的一戶一列不可直接合併。
 
+### 3.9 生效範圍與驗收（2026-12-18 拍板）
+
+- **1.0 涵蓋**：202612 月包、2026Q4 季包（Raw 與 Deduplicated）。季包需要三個月欄位一致，10、11 月以回填後的資料在內部重新匯出成 1.0 格式，只用來合季包；**已發布的 10、11 月月包不覆蓋、不重出**，差異寫進錯誤說明。
+- **2026 年度包維持 0.3**（最後一個 0.3 年度包）：9/4 之前沒有 raw，1–8 月的新欄位只能全空；`dup_key` 的組件含格局編碼，其值在 9 月前後不一致（§3.5），跨斷點併不起來。export 保留 0.3 欄位表的輸出，供年度包使用。年度包說明標出 9 月的斷點（刊登者編碼、每坪租金、格局編碼）。
+- **驗收改為整季重放**，取代 §5「每晚一個寫入路徑變更」：以新版 parser 重放 10–12 月 raw 日包，檢查 (1) 既有欄位逐欄不變（`tools/compare_parsed.py`）、(2) 新欄位三個月的填充率、(3) 推導欄抽樣對回原始資料、(4) 三個月包、季包、去重包全部產得出來且列數與現行月包相符。
+- 重放驗不到的兩處單獨處理：線上爬蟲換套件版本的那一晚單獨上線並看隔日驗收；1/1 的排程出貨路徑事先在雲上實跑一次。
+- **停損**：2026-12-28 前整季重放四項未全過，12 月照 0.3 出貨，1.0 順延至下一個月包。
+
 ## 4. 已拍板（2026-09-13）
 
 1. 政策相關 tag 升為四個布林（可報稅、可入籍、接受租金補貼、社會住宅），**同時永久保留「平台標籤」原文欄**——591 的 tag 變動快，原文欄先接住、布林是解讀。
@@ -269,6 +286,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 ## 編修紀錄
 
+- 2026-12-18 時程改隨 202612 月包；§3.9 生效範圍、整季重放驗收、年度包維持 0.3；採納 #238 四點（`remove_in`、`encoding` 與不加 BOM、`dup_key` 空值規則、網址樣板探測）。
 - 2026-12-18 §3.8 新增「預覽資料集」：資料集層級的狀態，臉書租屋社團為第一個。
 - 2026-09-20 §3.5 加「每坪租金」「格局編碼」兩列（1.0 值會變的兩欄，exportcheck 列修正欄）。
 - 2026-09-13 初稿：依當日拍板原則、facilities 覆寫根因、591 nuxt payload 欄位盤點、學界／媒體使用調查寫成。
