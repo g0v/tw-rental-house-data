@@ -1486,13 +1486,13 @@ typing = "*"
 
 [[package]]
 name = "scrapy-tw-rental-house"
-version = "2.5.0"
+version = "2.6.0"
 description = "Scrapy spider for TW Rental House"
 optional = false
 python-versions = "<4.0,>=3.10"
 files = [
-    {file = "scrapy_tw_rental_house-2.5.0-py3-none-any.whl", hash = "sha256:10033cd57254353963665006abe05bbf2ae753e7ef45fa95fb19b1d8ef950511"},
-    {file = "scrapy_tw_rental_house-2.5.0.tar.gz", hash = "sha256:4920f570f9957a8cd63da2f25a18ca16962b0bd35d736e4653474915d30e0f13"},
+    {file = "scrapy_tw_rental_house-2.6.0-py3-none-any.whl", hash = "sha256:670d6aa8fc01a52225347e6da1f11611e32f13c6529539df342fca5c3f0d0662"},
+    {file = "scrapy_tw_rental_house-2.6.0.tar.gz", hash = "sha256:eadce9d812537defa602d583199ebfb03db3448d436c592a973db9f665287188"},
 ]
 
 [package.dependencies]
@@ -1802,4 +1802,4 @@ testing = ["coverage[toml]", "zope.event", "zope.testing"]
 [metadata]
 lock-version = "2.0"
 python-versions = "^3.10"
-content-hash = "f8ab813d1a9a8ba7258302ac9469f9517f8a72d1f817baf8cba2dd67a45eb6fc"
+content-hash = "647b4d63e14e7adc6366bcc1c96de4b52bd659d559b4b5b3bf7d3098583d0d1e"
