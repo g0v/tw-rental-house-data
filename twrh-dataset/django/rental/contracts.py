@@ -146,6 +146,7 @@ DERIVED_FIELDS = [
 DERIVED_NAMES = tuple(name for name, _ in DERIVED_FIELDS)
 PARSED_FIELDS += DERIVED_FIELDS
 # 推導一定會給值的欄（enum，沒寫＝0 未填）：item 有它＝這列是推導過的
+# （591 的車位刊登套件只出基本欄、不推導，那些列照實標 2；export 本來就不出車位）
 _DERIVED_MARKER = 'electricity_fee_type'
 
 # deal event（4d 前置）：591 成交列表一筆＝一個事件；detail 404／list 消失不在這裡，

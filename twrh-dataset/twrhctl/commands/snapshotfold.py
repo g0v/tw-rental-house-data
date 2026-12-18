@@ -128,6 +128,7 @@ class Command(BaseCommand):
             d += timedelta(days=1)
 
     def fold(self, short, prev_day, day, kind, read_bucket, bucket, allow_empty_prev=False):
+        seed_all = self.ensure_price_ledger(short, prev_day, read_bucket, bucket)
         extras = artifacts.ExtraStore()   # vendor_extra 不進 dict（見 artifacts.ExtraStore）
         prev_rows = artifacts.read_snapshot_lean(short, prev_day.isoformat(), extras, read_bucket)
         if prev_rows is None and allow_empty_prev:
@@ -145,6 +146,7 @@ class Command(BaseCommand):
         prev_ids = {r['vendor_house_id'] for r in prev_rows}
         orphans = ({s['vendor_house_id'] for s in stubs} | {p['vendor_house_id'] for p in parsed}
                    | {e['vendor_house_id'] for e in deals}) - prev_ids
+        touched_new = set(orphans)
         closed_rows = artifacts.read_latest_rows_for(short, prev_day.isoformat(), orphans, read_bucket)
         recovered_from = 'latest'
         if closed_rows is None:
@@ -153,7 +155,8 @@ class Command(BaseCommand):
             lookback = int(os.environ.get('TWRH_DEAL_LOOKBACK_DAYS', '7'))   # 同 vendor profile 預設
             closed_rows = artifacts.find_closed_rows(short, orphans, prev_day.isoformat(), lookback, read_bucket)
         n_orphans, n_closed = len(orphans), len(closed_rows)
-        price_seed = self.price_seed(short, prev_day, prev_rows, closed_rows, read_bucket, bucket)
+        price_seed = self.price_seed(short, prev_day, prev_rows if seed_all else [], closed_rows,
+                                     touched_new, read_bucket)
         rows = snapshot.fold(prev_rows, stubs, parsed, deals, date_str, vendor=short,
                              closed_rows=closed_rows, price_seed=price_seed)
         del price_seed
@@ -173,20 +176,35 @@ class Command(BaseCommand):
                   'blank rows: {})'.format(prev_day, n_orphans, recovered_from, n_closed, n_orphans - n_closed))
         self.upload(bucket, short, day, path)
 
-    def price_seed(self, short, prev_day, prev_rows, closed_rows, read_bucket, bucket):
-        '''價格兩欄的例外路徑（rental/pricehist.py）：昨日列沒有 carry 欄的戶，從價格帳接上。
+    def ensure_price_ledger(self, short, prev_day, read_bucket, bucket):
+        '''價格兩欄的例外路徑（rental/pricehist.py）之一：前日 snapshot 整份沒有價格 carry 欄
+        （上線那一晚、重摺更早的日子）→ 先建好 as-of 前日的價格帳（自上一份檢查點重放、存成
+        新檢查點），回傳 True＝前日每一戶都要從帳接上。**在讀進摺疊輸入之前做**：整份帳
+        五十幾萬戶，與前日列同時攤在記憶體會多吃幾百 MB。帳建不起來不擋摺疊，印 !!!。'''
+        import pyarrow.parquet as pq
+        path = artifacts.snapshot_file(short, prev_day.isoformat(), read_bucket)
+        if path is None or 'n_price_changes' in pq.read_schema(path).names:
+            return False
+        print('=== snapshot {}: {} 沒有價格 carry 欄，由價格帳接上'.format(short, prev_day))
+        try:
+            pricehist.build(short, prev_day, read_bucket=read_bucket, upload_bucket=bucket)
+        except Exception as err:  # noqa: BLE001
+            print('!!! 價格帳建不起來：{!r}'.format(err))
+        return True
 
-        - 前日 snapshot 整份沒有這兩欄（上線那一晚、重摺更早的日子）：建 as-of 前日的帳
-          （自上一份檢查點重放；存成新檢查點），取前日全部戶。
-        - 平日：只有「上線前就關閉、今日又有訊號」的戶（總表那列沒有這兩欄）要查，
-          查最近一份檢查點——那些戶在檢查點之後沒再出現過，帳上就是最後已知值。
+    def price_seed(self, short, prev_day, prev_rows, closed_rows, touched_new, read_bucket):
+        '''昨日列沒有價格 carry 欄的戶在價格帳上的那一筆 {hid: entry}。
+
+        - prev_rows：前日整份沒有 carry 欄時給（見 ensure_price_ledger），取全部戶。
+        - 平日只有「上線前就關閉、今日又有訊號」的戶（總表那列沒有這兩欄）要查，查最近
+          一份檢查點——那些戶在檢查點之後沒再出現過，帳上就是最後已知值。連總表都沒有
+          那一列的戶（touched_new 扣掉 closed_rows）一併查：絕大多數是新刊登、帳上沒有，
+          少數是帳上有、總表卻沒接住的舊戶（2026-12-17 實測 4,476 戶裡 1 戶）。
         帳拿不到不擋摺疊：次數從 0 起、首見金額留空（snapshot.fold 的保守路徑），印 !!!。'''
         need = {hid for hid, row in closed_rows.items() if row.get('n_price_changes') is None}
+        need |= {row['vendor_house_id'] for row in prev_rows}
+        need |= set(touched_new) - set(closed_rows)
         try:
-            if prev_rows and all('n_price_changes' not in row for row in prev_rows[:1]):
-                print('=== snapshot {}: {} 沒有價格 carry 欄，由價格帳接上'.format(short, prev_day))
-                pricehist.build(short, prev_day, read_bucket=read_bucket, upload_bucket=bucket)
-                need |= {row['vendor_house_id'] for row in prev_rows}
             return pricehist.entries_for(short, prev_day, need, read_bucket)
         except Exception as err:  # noqa: BLE001
             print('!!! 價格帳拿不到（{} 戶的價格變動次數從 0 起、首見月租金留空）：{!r}'.format(
