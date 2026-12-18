@@ -88,8 +88,48 @@ def get_detail_raw_attrs(response):
         **get_description(response),
         **get_misc_info(response),
         **get_contact(response),
-        **get_album(response)
+        **get_album(response),
+        **get_publish_info(response),
+        **get_certificate(response)
     }
+
+def get_publish_info(response):
+    '''
+    .publish-info 此房屋在11月18日發佈 (4小時內更新) / 此房屋在5天前發佈
+
+    Kept as 591 words it, one entry per span. There is no year in it and a
+    recent house only gets a relative time, turning it into a date takes the
+    day of the crawl - see detail_derived.get_posted_at. Key absent when the
+    page has no such block.
+    '''
+    info = [
+        text.strip()
+        for text in response.css('.publish-info span::text').getall()
+        if text.strip()
+    ]
+    return {'publish_info': info} if info else {}
+
+def get_certificate(response):
+    '''
+    Whether 591 has verified the one who posted the house, which is only in
+    the nuxt init script:
+        linkInfo: {..., roleName: kk, roleTxt: kl, certificateStatus: a, ...}
+    '2' for a verified agency and '0' for none are the values seen so far,
+    kept as served. Key absent when the script does not carry it.
+    '''
+    for script in response.css('script::text').getall():
+        if 'certificateStatus' not in script:
+            continue
+
+        found = SimpleNuxtInitParser(script).get_component_arg_list(
+            ['certificateStatus']
+        )
+        for item in found or []:
+            status = item.get('certificateStatus')
+            if status is not None and re.fullmatch(r'\d+', str(status)):
+                return {'certificate_status': str(status)}
+
+    return {}
 
 def get_album(response):
     '''

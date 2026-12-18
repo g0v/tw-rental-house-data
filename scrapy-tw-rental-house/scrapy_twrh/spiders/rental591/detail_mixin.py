@@ -11,6 +11,7 @@ from scrapy_twrh.items import RawHouseItem, GenericHouseItem
 from .request_generator import RequestGenerator
 from .util import parse_price, css, from_zh_number
 from .detail_raw_parser import get_detail_raw_attrs
+from .detail_derived import derive_detail_fields
 
 
 class ShortBreadcrumbError(ValueError):
@@ -562,6 +563,9 @@ class DetailMixin(RequestGenerator):
             **env_info,
             **boolean_info,
             **misc_info,
+            # schema 1.0 fields, a pure function of the raw dict so that it
+            # can be run again over stored dicts
+            **derive_detail_fields(detail_dict),
         }
 
         return ret
