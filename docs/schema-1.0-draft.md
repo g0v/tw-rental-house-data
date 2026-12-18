@@ -82,7 +82,6 @@
 | `legal_use` | I32 enum | 物件頁「法定用途」 | 新 enum `LegalUseType`，照內政部地政司「建物主要用途」代碼表的 16 個值，另加未填（2026-12-18 拍板，值見 §2.2.1） |
 | `decoration_level` | I32 enum | `decorateDesc` | 新 enum `DecorationLevel`：0 未填、1 無裝潢、2 簡易裝潢、3 中等裝潢、4 高級裝潢 |
 | `floor_ping_building` | F64 | 建物面積（不含公設） | 與既有 `floor_ping`（可使用面積）並列 |
-| `contact_verified` | I32 enum | `certificateStatus` | 新 enum `ContactVerification`：0 未驗、1 審核中、2 已驗證、3 其他 |
 | `tax_deductible` | BOOL | tag 可報稅 | 政策相關 tag 升為布林（拍板：升格，但 591 tag 變動快，`tags` 原文欄永遠保留） |
 | `household_registration_ok` | BOOL | tag 可入籍 | 同上 |
 | `accepts_rent_subsidy` | BOOL | tag 租金補貼 | 同上 |
@@ -211,7 +210,6 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 | 法定用途 | `legal_use` | 編碼表新增：內政部地政司建物主要用途 16 個值＋未填，附官方代碼對照 |
 | 裝潢程度 | `decoration_level` | 編碼表新增 |
 | 建物面積 | `floor_ping_building` | 不含公設；「坪數」維持可使用面積 |
-| 刊登者已驗證？ | `contact_verified` | 平台是否標示刊登者已通過驗證（目前只見於仲介的經紀業驗證）。套件 2.6.0 上線後爬到的物件才有值 |
 | 可報稅？ | `tax_deductible` | 刊登者是否聲明可申報租金支出 |
 | 可入籍？ | `household_registration_ok` | |
 | 接受租金補貼？ | `accepts_rent_subsidy` | |
@@ -290,12 +288,12 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 實作時依實測資料調整的地方，以這一節為準：
 
-1. **新欄位不落 parsed 契約，匯出時才算**。§2.2 的欄位仍由套件提供（`detail_derived.derive_detail_fields`，raw dict 的純函數，爬取時也會放進 item），但公開欄位是每月匯出時從 snapshot 攜帶的 `vendor_extra` 重算。規則還在實驗中，改規則＝重出，不必回填分區；parsed／snapshot 契約版本不動，§2.6 第 4–6 點（DB migration、回填分區）不做。
-2. **價格欄不進 snapshot fold**。§2.5 的 `price_history` 等改為獨立的逐戶價格帳（`rental/pricehist.py`）：每月匯出時從上一份檢查點把之後的每日 snapshot 重放出來，不進每晚的寫入路徑。`relist_of` 維持 1.1。
-3. **刊登日、驗證狀態、照片數**要 parser 多讀頁面上的三處（`publish_info`、`certificate_status`、`photo_count`），套件 2.6.0 上線後爬到的物件才有值；之前的不回填（raw 日包留 365 天，之後要補仍可重放）。
-4. **「提供家具_桌椅？」不加**：591 於 2026-12-15 前後把「桌椅」從物件頁的設備清單拿掉。新增欄位因此是 22 欄。
+1. **新欄位每晚算好落地，匯出只讀；重算是例外**（2026-12-18 拍板）。§2.2 的欄位由套件提供（`detail_derived.derive_detail_fields`，raw dict 的純函數，爬取時放進 item），落進 parsed 契約的推導欄（parsed_version 3）、snapshot 與總表跟著攜帶，每日填充率進 detail manifest。與其他 parsed 欄不同：版本 3 的 detail 列對這些欄 None 也照蓋（出自自由文字，「這次頁面沒寫」就是現況）。例外路徑只給版本 3 之前的列（上線前的 detail、內部重出的 10／11 月）：匯出時從 snapshot 攜帶的 `vendor_extra` 用同一個函數補算；1.1 拿掉。§2.6 的 DB migration、回填分區不做。
+2. **價格兩欄是 snapshot 摺疊的 carry 欄**（`first_monthly_price`／`n_price_changes`，每晚遞推；list 改價與 detail 改價都算）。§2.5 的 `price_history` 陣列不做，`relist_of` 維持 1.1。逐戶價格帳（`rental/pricehist.py`，從每日 snapshot 重放）只當例外路徑：上線那一晚由它接上起始值、上線前就不再攜帶的戶在匯出時查它。
+3. **刊登日、照片數**要 parser 多讀頁面上的兩處（`publish_info`、`photo_count`），套件 2.6.0 上線後爬到的物件才有值；之前的不回填（raw 日包留 365 天，之後要補仍可重放）。
+4. **「提供家具_桌椅？」不加**：591 於 2026-12-15 前後把「桌椅」從物件頁的設備清單拿掉。**「刊登者已驗證？」不加**（2026-12-18 拍板）：只見於仲介的經紀業驗證，與「刊登者類型」幾乎重疊。新增欄位因此是 21 欄。
 5. **591 在 2026-12 改了幾個標籤**（建物面積→建物坪數、可使用面積→可使用坪數、其他特色→特色、車位→汽車位／機車位）；推導對新舊標籤都認。
-6. `contact_verified` 是布林（頁面只見「已驗證／沒有」兩種狀態），不設 enum。
+6. 「在架天數」「重複物件群組編碼」由已存欄位在匯出時算（不碰原始解析結果）。
 7. `_meta.json` 的 `vendors.<平台>` 記 `parser_versions`（各版本解析的列數），聚合產物另記 `source_packs`。
 8. 版本切換：`twrhctl export --schema 1.0|0.3`，預設 1.0；環境變數 `TWRH_EXPORT_SCHEMA=0.3` 是停損開關。月包帶 `_meta.json` 時 `csv-aggregator` 自動走 1.0 的 SQL；同一季新舊月包混在一起會拒絕合併（月包出貨不受影響）。
 
@@ -321,6 +319,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 ## 編修紀錄
 
+- 2026-12-18 §3.10 改為「每晚算好落地、匯出只讀」；拿掉「刊登者已驗證？」。
 - 2026-12-18 §3.10 實作與草案的差異；§3.3 各欄補上取值條件、拿掉「提供家具_桌椅？」；§3.7 補 Deduplicated 與季包的合併規則。
 - 2026-12-18 欄位調整：瀏覽數不收（`n_views`、`views_detail`、公開「瀏覽數」移除）；新增「收取服務費？」；電費、水費改為「兩個固定選項＋刊登者自訂」，每度電價以規則抽取、抽不出來留空；法定用途改照內政部地政司建物主要用途 16 個值＋未填（§2.2.1）；刊登日改記實際來源（頁面文字、不帶年份）。
 - 2026-12-18 時程改隨 202612 月包；§3.9 生效範圍、整季重放驗收、年度包維持 0.3；採納 #238 四點（`remove_in`、`encoding` 與不加 BOM、`dup_key` 空值規則、網址樣板探測）。
