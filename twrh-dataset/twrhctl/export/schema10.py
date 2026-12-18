@@ -45,7 +45,10 @@ def _join(values):
 
 
 def new_fields(enums):
-    '''1.0 新增欄位，順序即 CSV 欄序（§3.3）。source 一律 `x_` 開頭，避免與 snapshot 欄撞名。'''
+    '''1.0 新增欄位，順序即 CSV 欄序（§3.3）。source 一律 `x_` 開頭，避免與 snapshot 欄撞名。
+
+    草案原有「提供家具_桌椅？」：591 於 2026-12-15 前後把「桌椅」從物件頁的設備清單拿掉
+    （12/16 起爬到的頁面 99% 沒有這一項），欄位還沒出貨就沒有來源，不加。'''
     return [
         Field('vendor_posted_at', '刊登平台刊登時間', source='x_vendor_posted_at'),
         Field('first_monthly_price', '首見月租金', source='x_first_monthly_price'),
@@ -71,7 +74,6 @@ def new_fields(enums):
         Field('household_registration_ok', '可入籍？', source='x_household_registration_ok'),
         Field('accepts_rent_subsidy', '接受租金補貼？', source='x_accepts_rent_subsidy'),
         Field('is_social_housing', '社會住宅？', source='x_is_social_housing'),
-        Field('facilities', '提供家具_桌椅？', field='桌椅'),
         Field('tags', '平台標籤', source='x_tags'),
     ]
 

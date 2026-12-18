@@ -193,7 +193,7 @@ class ExportTests(unittest.TestCase):
         _t10, head10, rows10 = self.export('1.0', ledger)
 
         self.assertEqual(head10[:len(head3)], head3)
-        self.assertEqual(len(head10), len(head3) + 23)
+        self.assertEqual(len(head10), len(head3) + 22)
         self.assertEqual(len(set(head10)), len(head10))
         deprecated = {'附近有_學校？', '附近的公車站數', '提供家具_桌子？', '提供家具_椅子？'}
         for old, new in zip(rows3, rows10):
@@ -228,7 +228,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(a['法定用途'], '15')
         self.assertEqual(a['刊登者已驗證？'], 'T')
         self.assertEqual(a['社會住宅？'], 'F')
-        self.assertEqual(a['提供家具_桌椅？'], 'T')
+        self.assertNotIn('提供家具_桌椅？', a)
         self.assertEqual(a['平台標籤'], '可報稅|租金補貼')
 
         b = by['200']                                     # 沒有 dict：推導欄全 '-'
