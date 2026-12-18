@@ -32,7 +32,8 @@ def test_a_dict_which_says_nothing_gives_no_guess():
     for field in [
             'tags', 'tax_deductible', 'vendor_posted_at', 'charges_agent_fee',
             'agent_fee_months', 'electricity_fee_per_kwh', 'min_lease_months',
-            'tenant_requirements', 'floor_ping_building', 'contact_verified']:
+            'tenant_requirements', 'floor_ping_building', 'contact_verified',
+            'n_imgs']:
         assert ret[field] is None
 
 
@@ -149,6 +150,14 @@ def test_read_the_rest_of_house_detail():
     assert ret['tenant_requirements'] == ['學生', '上班族']
 
     assert derive(misc={'建物坪數': ['見使照']})['floor_ping_building'] is None
+    # the label 591 used until 2026-11
+    assert derive(misc={'建物面積': ['26.44坪 (不含公設)']})['floor_ping_building'] == 26.44
+
+
+def test_photo_count_is_only_known_to_a_dict_which_has_it():
+    assert derive(images=['a', 'b', 'c', 'd', 'e'], photo_count=12)['n_imgs'] == 12
+    # 2.5.0 and before: the album stops at five, no count is better than 5
+    assert derive(images=['a', 'b', 'c', 'd', 'e'])['n_imgs'] is None
 
 
 def test_read_the_policy_tags():
@@ -200,6 +209,13 @@ PUBLISH_BLOCK = (
 )
 
 
+ALBUM = (
+    '<html><body><section class="album"><img data-src="https://img.example/1.jpg">'
+    '<img data-src="https://img.example/2.jpg"><div class="more-btn">'
+    '<i class="ic-house house-more"></i>{more}</div></section></body></html>'
+)
+
+
 def response_of(body):
     return HtmlResponse(
         url='https://rent.591.com.tw/10000001',
@@ -234,3 +250,14 @@ def test_the_spider_yields_the_derived_fields(spider, detail_response):
     assert isinstance(house['tags'], list)
     assert house['legal_use'] in list(enums.LegalUseType)
     assert house['charges_agent_fee'] in (True, False, None)
+
+
+def test_raw_parser_reads_the_photo_count_off_the_button():
+    album = parser.get_album(response_of(ALBUM.format(more='查看全部10張照片 ')))
+
+    assert len(album['images']) == 2
+    assert album['photo_count'] == 10
+
+
+def test_raw_parser_counts_the_strip_when_591_shows_no_button():
+    assert parser.get_album(response_of(ALBUM.format(more='')))['photo_count'] == 2

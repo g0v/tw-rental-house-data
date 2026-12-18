@@ -82,6 +82,8 @@ class GenericHouseItem(Item):
     decoration_level = Field()
     floor_ping_building = Field()
     contact_verified = Field()
+    # how many photos the house has, `imgs` only holds the first five
+    n_imgs = Field()
     tax_deductible = Field()
     household_registration_ok = Field()
     accepts_rent_subsidy = Field()

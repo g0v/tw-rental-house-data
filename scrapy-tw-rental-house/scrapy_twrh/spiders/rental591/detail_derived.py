@@ -88,9 +88,21 @@ def text_of(value):
     return value or None
 
 
-def misc_text(detail_dict, label):
+def misc_text(detail_dict, *labels):
+    '''
+    Text of the first label which is there. 591 renames labels now and then,
+    建物面積 became 建物坪數 in 2026-12, callers pass every name they know of,
+    newest first.
+    '''
     misc = detail_dict.get('misc') or {}
-    return text_of(misc.get(label)) if isinstance(misc, dict) else None
+    if not isinstance(misc, dict):
+        return None
+
+    for label in labels:
+        if label in misc:
+            return text_of(misc[label])
+
+    return None
 
 
 def service_text(detail_dict, label):
@@ -242,7 +254,7 @@ def get_building_ping(detail_dict):
     '''
     '13.60坪 (不含公設)' -> 13.6, '見使照' -> None
     '''
-    ping = misc_text(detail_dict, '建物坪數')
+    ping = misc_text(detail_dict, '建物坪數', '建物面積')
     if not ping:
         return None
 
@@ -280,6 +292,16 @@ def get_contact_verified(detail_dict):
         return None
 
     return {'2': True, '0': False}.get(str(status))
+
+
+def get_photo_count(detail_dict):
+    '''
+    How many photos the house has. Only a dict of 2.6.0 or later knows: the
+    album of an older one stops at the five photos 591 puts in the strip, and
+    a count which is capped at five would pass for a real one.
+    '''
+    count = detail_dict.get('photo_count')
+    return count if isinstance(count, int) and not isinstance(count, bool) else None
 
 
 def as_taipei(moment):
@@ -357,4 +379,5 @@ def derive_detail_fields(detail_dict, crawled_at=None):
         'decoration_level': get_decoration_level(detail_dict),
         'floor_ping_building': get_building_ping(detail_dict),
         'contact_verified': get_contact_verified(detail_dict),
+        'n_imgs': get_photo_count(detail_dict),
     }

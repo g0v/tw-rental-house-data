@@ -137,13 +137,28 @@ def get_album(response):
     redesign (the pre-2026 gallery was filled in by JS, hence never parsed).
     Real URLs live in data-src; src holds an inline SVG placeholder.
     Order kept, duplicates dropped; key absent when the page has no album.
+
+    The strip only carries the first five photos. How many there are is on
+    the 「查看全部10張照片」 button, which 591 leaves out when the strip already
+    shows them all - `photo_count` is that number, or the length of the strip.
     '''
     urls = []
     for url in response.css('section.album img::attr(data-src)').getall():
         url = (url or '').strip()
         if url and not url.startswith('data:') and url not in urls:
             urls.append(url)
-    return {'images': urls} if urls else {}
+
+    if not urls:
+        return {}
+
+    photo_count = len(urls)
+    for text in response.css('section.album ::text').getall():
+        matched = re.search(r'查看全部\s*(\d+)\s*張照片', text)
+        if matched:
+            photo_count = int(matched.group(1))
+            break
+
+    return {'images': urls, 'photo_count': photo_count}
 
 
 def get_title(response):
