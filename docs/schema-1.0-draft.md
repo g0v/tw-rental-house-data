@@ -47,7 +47,7 @@
 | P5 | `vendor_house_url` parsed 0%、House 現役戶 0 | 公開「物件網址」可能恆空（待查 202603 起月包） | 由 vendor profile 的 URL 樣板填，不靠頁面 |
 | P6 | `min_monthly_price` 0%、原則上不採 | — | 標 deprecated，繼續寫 NULL |
 | P7 | `imgs` 2.5.0 起 detail 全尺寸進 parsed；公開沒有任何照片欄 | — | 公開加「照片數」；URL 不公開（著作權） |
-| P8 | 591 頁面有而我們沒收的客觀欄位（刊登日、瀏覽數、電費計價、服務費、最短租期、法定用途、建物面積、政策 tag、身份要求原文） | 資料面 | 進 parsed v2（§2.2），raw 日包自 9/4 起可重放回填；公開 1.0 以「實驗中」狀態出 |
+| P8 | 591 頁面有而我們沒收的客觀欄位（刊登日、電費計價、服務費、最短租期、法定用途、建物面積、政策 tag、身份要求原文） | 資料面 | 進 parsed v2（§2.2），raw 日包自 9/4 起可重放回填；公開 1.0 以「實驗中」狀態出 |
 
 ## 2. 內部資料結構 v2（`rental/contracts.py`）
 
@@ -60,11 +60,10 @@
 |---|---|---|
 | （v1 全欄保留） | | `min_monthly_price`、`rough_address` 標 deprecated：前者恆 NULL；後者只留「路／街」級，巷弄以下截掉 |
 | `tags` | JSON | vendor 原始 tag 字串陣列（591：可報稅、可入籍、租金補貼、屋主直租、社會住宅、影片賞屋…）。原樣保留、不解讀，解讀在 parsed／snapshot |
-| `n_views` | I64 | list 頁瀏覽數（591 `view_count`）。客觀計數；每輪觀測一個值，時間序列自然形成 |
 | `vendor_updated_hint` | STR | list 頁的相對更新字串原文（「3天前更新」）。只留原文供對帳，不解析成時間（相對字串天天漂） |
 | `community_key` | STR | sha1(社區名稱)[:16]。只存雜湊：同社區比對用，名稱不落地（地址模糊原則） |
 
-不放：`facilities`（list 端不再產生）、社區名稱原文、地址巷弄以下。
+不放：`facilities`（list 端不再產生）、社區名稱原文、地址巷弄以下、瀏覽數（2026-12-18 拍板不收：591 現行頁面只剩 list 頁的「昨日 N 人瀏覽」，不是累計值）。
 
 ### 2.2 parsed v2（`parsed_version` 1→2）
 
@@ -72,16 +71,15 @@
 |---|---|---|---|
 | （v1 全欄保留） | | | `min_monthly_price`、`living_functions`、`transportation` 標 deprecated 恆 NULL；`rough_address` 同 2.1 截到街道級；`vendor_house_url` 改由 profile 樣板填 |
 | `tags` | JSON | nuxt `tags[].value` | 同 2.1，detail 版較完整 |
-| `vendor_posted_at` | TS | `postTime`（「此房屋在8月14日發佈」→ 解析為日期） | 平台宣稱的刊登日。與我們的 `first_seen_at` 並列，不取代：前者是宣稱、後者是觀測 |
-| `n_views` | I64 | `browse.pc + browse.mobile` | 總瀏覽數 |
-| `views_detail` | JSON | `browse` | 分裝置明細，vendor 專屬形狀 |
-| `electricity_fee_type` | I32 enum | `electric_fee_type` | 新 enum `ElectricityFeeType`：0 未填、1 台電計費、2 每度定價、3 含在租金、4 其他 |
-| `electricity_fee_per_kwh` | F64 | 「每度6元」 | 只在 type=2 有值 |
-| `water_fee_type` | I32 enum | `water_fee_type` | 新 enum `WaterFeeType`：0 未填、1 台水計費、2 定額、3 含在租金、4 其他 |
-| `agent_fee_months` | F64 | `service_fee`（「半個月租金」→0.5） | 仲介服務費，以月租金倍數表示；面議／其他為 NULL |
+| `vendor_posted_at` | TS | 頁面文字「此房屋在8月14日發佈」或「5天前發佈」 | 平台宣稱的刊登日。頁面不帶年份，以爬取日回推（取不晚於爬取日的最近一個該月該日；「N天前」＝爬取日減 N）。與我們的 `first_seen_at` 並列，不取代：前者是宣稱、後者是觀測 |
+| `electricity_fee_type` | I32 enum | 物件頁「電費」 | 新 enum `ElectricityFeeType`：0 未填、1 依台電帳單（「臺電繳費」）、2 平分帳單、3 刊登者自訂（其餘自由文字）。591 這一欄是「兩個固定選項＋自由填寫」，不硬拆成更多類（2026-12-18 拍板） |
+| `electricity_fee_per_kwh` | F64 | 自由文字（「一度5元」「5元/度」） | 以規則抽取：文字明寫「度」與金額才取值；只有數字沒有單位（「5」）、或單位不是度（「5元/月」）一律 NULL，不猜 |
+| `water_fee_type` | I32 enum | 物件頁「水費」 | 新 enum `WaterFeeType`：0 未填、1 依台水帳單（「臺水繳費」）、2 平分帳單、3 刊登者自訂。不抽金額 |
+| `charges_agent_fee` | BOOL | 物件頁「服務費」 | 是否收取服務費：「不收服務費」→ False；「收取服務費」、寫明月數或金額 → True；頁面沒有這一項 → NULL（2026-12-18 拍板新增） |
+| `agent_fee_months` | F64 | 物件頁「服務費」（「半個月租金」→0.5） | 仲介服務費，以月租金倍數表示；只寫「收取服務費」、寫金額、或不收者為 NULL（收不收看上一欄） |
 | `min_lease_months` | I32 | 最短租期（「一年」→12） | |
 | `tenant_requirements` | JSON | 身份要求原文（「學生、上班族、家庭」→ 陣列） | 保留原文陣列；既有 `has_tenant_restriction` 語意不變 |
-| `legal_use` | I32 enum | 法定用途 | 新 enum `LegalUseType`：0 未填、1 住家用、2 商業用、3 工業用、4 其他 |
+| `legal_use` | I32 enum | 物件頁「法定用途」 | 新 enum `LegalUseType`，照內政部地政司「建物主要用途」代碼表的 16 個值，另加未填（2026-12-18 拍板，值見 §2.2.1） |
 | `decoration_level` | I32 enum | `decorateDesc` | 新 enum `DecorationLevel`：0 未填、1 無裝潢、2 簡易裝潢、3 中等裝潢、4 高級裝潢 |
 | `floor_ping_building` | F64 | 建物面積（不含公設） | 與既有 `floor_ping`（可使用面積）並列 |
 | `contact_verified` | I32 enum | `certificateStatus` | 新 enum `ContactVerification`：0 未驗、1 審核中、2 已驗證、3 其他 |
@@ -95,6 +93,26 @@
 | `vendor_extra` | JSON | 其餘站方獨有值（`socialHouse`、`isGoldAgent`、`rentNum`、`one_time_expenditure`、`endTime`…） | 逃生口：先收再決定要不要升格；升格＝新欄位，不改這裡 |
 
 不放：地址巷弄以下、社區名稱原文、標題、描述全文、電話（描述與標題留在 raw 日包，需要時走 rerun）。
+
+### 2.2.1 `LegalUseType`（法定用途）
+
+591 的「法定用途」即建物登記謄本的「主要用途」欄。編碼照內政部地政司「建物主要用途代碼」（[政府資料開放平臺 102817](https://data.gov.tw/dataset/102817)）的 16 個值，一個不併，方便與謄本、實價登錄資料對照；整數是本資料集自己的編碼（只增不改），官方字母代碼列在旁邊供對照。
+
+| 編碼 | 名稱 | 官方代碼 | | 編碼 | 名稱 | 官方代碼 |
+|---|---|---|---|---|---|---|
+| 0 | 未填 | — | | 9 | 共有部分 | J |
+| 1 | 住家用 | A | | 10 | 列管標準廠房 | K |
+| 2 | 商業用 | B | | 11 | 國民住宅 | L |
+| 3 | 工業用 | C | | 12 | 市場攤位 | M |
+| 4 | 農業用 | D | | 13 | 停車空間 | P |
+| 5 | 農舍 | E | | 14 | 其他 | T |
+| 6 | 住商用 | F | | 15 | 見使用執照 | Y |
+| 7 | 住工用 | G | | 16 | 見其他登記事項 | Z |
+| 8 | 工商用 | H | | | | |
+
+- 591 的「見使照」與「見使用執照」是同一個值（15）。
+- 「見使用執照」「見其他登記事項」是謄本上實際登記的值，表示用途要另查使用執照或其他登記事項欄，**不等於未填**；「未填」只用在物件頁沒有這一項。
+- 代碼表以外的文字（目前只見「集合住宅」，是使用執照的用語）歸「其他」，原文留在內部的 `vendor_extra`。
 
 ### 2.3 候選（觀察一個月再決定是否進 v2）
 
@@ -178,19 +196,19 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 | 欄位名稱 | 來源欄 | 說明 |
 |---|---|---|
 | 刊登平台刊登時間 | `vendor_posted_at` | 平台宣稱的刊登日，與「物件首次發現時間」並列 |
-| 瀏覽數 | `n_views` | 資料集最後一次更新時的平台瀏覽數 |
 | 首見月租金 | `first_monthly_price` | 本資料集首次發現時的月租金 |
 | 價格變動次數 | `n_price_changes` | 由本資料集逐日觀測計算，不採平台宣稱 |
 | 在架天數 | `days_listed` | 首見到最後更新（或關閉／成交）的天數 |
 | 重複物件群組編碼 | `dup_key` | 同編碼＝硬體與位置條件相同的物件；Deduplicated 資料集即依此合併 |
 | 照片數 | `n_imgs` | 不提供照片內容或網址 |
-| 電費計價方式 | `electricity_fee_type` | 編碼表新增 |
-| 每度電價 | `electricity_fee_per_kwh` | 僅「每度定價」有值 |
-| 水費計價方式 | `water_fee_type` | 編碼表新增 |
-| 仲介服務費（月數） | `agent_fee_months` | |
+| 電費計價方式 | `electricity_fee_type` | 編碼表新增：未填／依台電帳單／平分帳單／刊登者自訂 |
+| 每度電價 | `electricity_fee_per_kwh` | 刊登者自訂文字中明寫每度金額時才有值，抽不出來留空 |
+| 水費計價方式 | `water_fee_type` | 編碼表新增：未填／依台水帳單／平分帳單／刊登者自訂 |
+| 收取服務費？ | `charges_agent_fee` | 物件頁沒有這一項時為 `-` |
+| 仲介服務費（月數） | `agent_fee_months` | 只在頁面寫明月數時有值；有收但沒寫月數者此欄為 `-`，請搭配「收取服務費？」 |
 | 最短租期（月） | `min_lease_months` | |
 | 身份要求 | `tenant_requirements` | 以 `|` 分隔的原文，例如 `學生|上班族|家庭`；「有身份限制？」語意不變 |
-| 法定用途 | `legal_use` | 編碼表新增 |
+| 法定用途 | `legal_use` | 編碼表新增：內政部地政司建物主要用途 16 個值＋未填，附官方代碼對照 |
 | 裝潢程度 | `decoration_level` | 編碼表新增 |
 | 建物面積 | `floor_ping_building` | 不含公設；「坪數」維持可使用面積 |
 | 刊登者已驗證？ | `contact_verified` | 平台的身分／證照驗證狀態 |
@@ -237,7 +255,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 ### 3.7 Deduplicated 資料集
 
-維持兩版釋出（拍板）：Raw 與 Deduplicated 各自獨立、同版號。Deduplicated 改為以「重複物件群組編碼」合併（可重現），其餘欄位規則沿用 0.3（常見值、常見約略地點、物件最後更新時間）。新增欄位中屬布林與 enum 者取常見值，計數類（瀏覽數、價格變動次數、在架天數）取最大值。§2.7 的重刊鏈成熟後，1.1 再決定 Deduplicated 是否把重刊也併成一戶（那會改變「一列」的定義，需另行預告）。
+維持兩版釋出（拍板）：Raw 與 Deduplicated 各自獨立、同版號。Deduplicated 改為以「重複物件群組編碼」合併（可重現），其餘欄位規則沿用 0.3（常見值、常見約略地點、物件最後更新時間）。新增欄位中屬布林與 enum 者取常見值，計數類（價格變動次數、在架天數）取最大值。§2.7 的重刊鏈成熟後，1.1 再決定 Deduplicated 是否把重刊也併成一戶（那會改變「一列」的定義，需另行預告）。
 
 ### 3.8 預覽資料集（資料集層級的狀態，2026-12-18 新增）
 
@@ -286,6 +304,7 @@ parsed v2 全欄＋既有 carry 欄，另加**由我們自己的觀測推導**�
 
 ## 編修紀錄
 
+- 2026-12-18 欄位調整：瀏覽數不收（`n_views`、`views_detail`、公開「瀏覽數」移除）；新增「收取服務費？」；電費、水費改為「兩個固定選項＋刊登者自訂」，每度電價以規則抽取、抽不出來留空；法定用途改照內政部地政司建物主要用途 16 個值＋未填（§2.2.1）；刊登日改記實際來源（頁面文字、不帶年份）。
 - 2026-12-18 時程改隨 202612 月包；§3.9 生效範圍、整季重放驗收、年度包維持 0.3；採納 #238 四點（`remove_in`、`encoding` 與不加 BOM、`dup_key` 空值規則、網址樣板探測）。
 - 2026-12-18 §3.8 新增「預覽資料集」：資料集層級的狀態，臉書租屋社團為第一個。
 - 2026-09-20 §3.5 加「每坪租金」「格局編碼」兩列（1.0 值會變的兩欄，exportcheck 列修正欄）。
