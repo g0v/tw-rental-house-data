@@ -177,6 +177,17 @@ class SnapshotFoldTests(unittest.TestCase):
         day3 = fold([day1], [self.stub('a', 'T3')], [], [], '2026-01-17')[0]
         self.assertEqual((day3['legal_use'], day3['detail_parsed_version']), (1, 3))
 
+    def test_a_replayed_row_wins_over_the_row_it_replaces(self):
+        from rental.snapshot import fold
+        first = dict(self.parsed('a', 'T1d', price=10000), run='run')
+        replay = dict(self.parsed('a', 'T1d', price=10500), run='rerun-20261218230940')
+        older = dict(self.parsed('a', 'T1d', price=9999), run='rerun-20261201000000')
+        for rows in ([first, replay, older], [older, replay, first], [replay, first]):
+            self.assertEqual(fold([], [], rows, [], self.D1)[0]['monthly_price'], 10500)
+        # 之後真的又爬到一次（時間較晚）：照舊以時間為準
+        later = dict(self.parsed('a', 'T2d', price=11000), run='sweep-1100')
+        self.assertEqual(fold([], [], [replay, later], [], self.D1)[0]['monthly_price'], 11000)
+
     def test_price_carry_counts_changes_from_first_observed_price(self):
         from rental.snapshot import fold, NOT_FOUND
         day1 = fold([], [self.stub('a', 'T1', price=10000)], [], [], self.D1)[0]

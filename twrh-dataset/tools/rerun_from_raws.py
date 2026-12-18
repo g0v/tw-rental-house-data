@@ -11,6 +11,12 @@ S6 起沒有 DB：寫回 House 的 --commit 隨 DB 退場移除。
   poetry run python tools/rerun_from_raws.py --from 2026-09-04 --to 2026-09-05 \
       --parquet-dir artifacts        # 4b：重放結果直接落 parsed/<vendor>/<date>/rerun-<ts>.parquet
 不給 --parquet-dir＝dry-run：只解析、統計成功率。
+
+重放列的 `crawled_at` 是**當初爬到那一頁的時間**，不是重放的時間（2026-12-18 修正：之前寫
+now，重放過的戶「物件最後更新時間」「在架天數」會跳到重放那天，「N 天前發佈」也會以重放日
+回推）。來源＝同一天既有的 parsed 分區（--crawled-from，預設 --parquet-dir 或
+TWRH_ARTIFACT_DIR；不含先前的 rerun-*）裡那一戶最後一筆 detail 列；找不到的戶退回日包裡
+那個檔的時間（打包時間，同一天），並印出戶數。
 '''
 import argparse
 import io
@@ -38,19 +44,49 @@ DEFAULT_RAW_DIR = os.path.join(
 
 def iter_pack(pack_path):
     '''串流展開日包，yield (member_name, bytes)。'''
+    for name, body, _mtime in iter_pack_with_time(pack_path):
+        yield name, body
+
+
+def iter_pack_with_time(pack_path):
+    '''同 iter_pack，多給 tar 裡那個檔的 mtime（＝打包時間，不是爬取時間）。'''
     proc = subprocess.Popen(
         ['zstd', '-dcq', pack_path], stdout=subprocess.PIPE)
     with tarfile.open(mode='r|', fileobj=proc.stdout) as tar:
         for info in tar:
             if not info.isfile():
                 continue
-            yield info.name, tar.extractfile(info).read()
+            yield info.name, tar.extractfile(info).read(), info.mtime
     if proc.wait() != 0:
         raise RuntimeError('zstd failed on {}'.format(pack_path))
 
 
-def rerun_page(spider, house_id, body):
-    '''重放一頁 detail HTML，回傳 (detail_dict 或 None, GenericHouseItem 欄位 dict)。'''
+def original_crawl_times(base_dir, vendor_dir, date_str):
+    '''{house_id: 當初 detail 的 crawled_at}：讀 <base_dir>/parsed/<vendor>/<date>/ 既有分區
+    （不含 rerun-*）每戶最後一筆帶 vendor_extra 的列（＝真的解析到一頁，不是 404 關閉列）。'''
+    import glob
+    import pyarrow.parquet as pq
+    out = {}
+    pattern = os.path.join(base_dir, 'parsed', vendor_dir, date_str, '*.parquet')
+    for path in sorted(glob.glob(pattern)):
+        if os.path.basename(path).startswith('rerun-'):
+            continue
+        have = pq.read_schema(path).names
+        if 'vendor_extra' not in have:
+            continue
+        table = pq.read_table(path, columns=['vendor_house_id', 'crawled_at', 'vendor_extra'])
+        ids = table.column('vendor_house_id').to_pylist()
+        times = table.column('crawled_at').to_pylist()
+        valid = table.column('vendor_extra').is_valid().to_pylist()
+        for hid, at, ok in zip(ids, times, valid):
+            if ok and at is not None and (hid not in out or at > out[hid]):
+                out[hid] = at
+    return out
+
+
+def rerun_page(spider, house_id, body, crawled_at=None):
+    '''重放一頁 detail HTML，回傳 (detail_dict 或 None, GenericHouseItem 欄位 dict)。
+    crawled_at：當初爬到的時間——刊登日（「N 天前發佈」）要以它回推，不是以現在。'''
     request = Request(**{
         **spider.gen_detail_request_args(util.DetailRequestMeta(id=house_id)),
         'callback': None,
@@ -65,6 +101,10 @@ def rerun_page(spider, house_id, body):
                 detail_dict = item['dict']
         elif isinstance(item, GenericHouseItem):
             generic.update(dict(item))
+    if crawled_at is not None and detail_dict and 'vendor_posted_at' in generic:
+        # 套件 2.6.0 起才有；parser 在行程內以 now 回推，這裡照當初的時間重算
+        from scrapy_twrh.spiders.rental591.detail_derived import get_posted_at
+        generic['vendor_posted_at'] = get_posted_at(detail_dict, crawled_at)
     return detail_dict, generic
 
 
@@ -77,6 +117,9 @@ def main():
     parser.add_argument('--to', dest='date_to', required=True)
     parser.add_argument('--parquet-dir',
                         help='把重放結果寫成 parsed 分區檔：<dir>/parsed/<vendor>/<date>/rerun-<ts>.parquet（不需 DB）')
+    parser.add_argument('--crawled-from',
+                        help='找當初 crawled_at 的 artifacts 目錄（讀 parsed/<vendor>/<date>/）；'
+                             '預設 --parquet-dir，再來是 TWRH_ARTIFACT_DIR')
     options = parser.parse_args()
     run_tag = 'rerun-' + datetime.now().strftime('%Y%m%d%H%M%S')
     parser_version = None
@@ -106,13 +149,20 @@ def main():
             continue
         print('=== {} ==='.format(pack_path))
         parquet_rows = []
-        for member, body in iter_pack(pack_path):
+        crawl_base = options.crawled_from or options.parquet_dir or os.environ.get('TWRH_ARTIFACT_DIR')
+        crawl_times = original_crawl_times(crawl_base, vendor_dir, date_str) if crawl_base else {}
+        n_pack_time = 0
+        for member, body, mtime in iter_pack_with_time(pack_path):
             if not member.endswith('.detail.html'):
                 continue
             house_id = member.rsplit('.', 2)[0]
             total += 1
+            crawled_at = crawl_times.get(house_id)
+            if crawled_at is None:
+                n_pack_time += 1
+                crawled_at = datetime.fromtimestamp(mtime).astimezone()
             try:
-                detail_dict, generic = rerun_page(spider, house_id, body)
+                detail_dict, generic = rerun_page(spider, house_id, body, crawled_at)
             except Exception:
                 failed += 1
                 print('parse error in {}'.format(member))
@@ -121,8 +171,10 @@ def main():
             ok += 1
             if options.parquet_dir and generic:
                 parquet_rows.append(contracts.coerce_row(contracts.parsed_row(
-                    vendor_dir, house_id, date_str, run_tag, datetime.now().astimezone(),
+                    vendor_dir, house_id, date_str, run_tag, crawled_at,
                     parser_version, generic, vendor_extra=detail_dict), contracts.PARSED_FIELDS))
+        if n_pack_time:
+            print('{}: {} 戶找不到當初的 parsed 列，crawled_at 用日包的打包時間'.format(date_str, n_pack_time))
         if options.parquet_dir and parquet_rows:
             import pyarrow as pa
             import pyarrow.parquet as pq

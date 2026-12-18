@@ -144,6 +144,10 @@ def _latest(rows, key='crawled_at'):
         hid = row['vendor_house_id']
         stamp = row.get(key) or ''
         stamp = stamp.isoformat() if hasattr(stamp, 'isoformat') else stamp
+        # 同一時刻的兩列：重放列（run＝rerun-<ts>，tools/rerun_from_raws.py）勝原列、較晚的重放
+        # 勝較早的——重放列的 crawled_at 是當初爬到的時間，與它要取代的那一列相同
+        run = row.get('run') or ''
+        stamp = (stamp, run if run.startswith('rerun-') else '')
         if hid not in out or stamp >= out[hid][0]:
             out[hid] = (stamp, row)
     return {hid: row for hid, (_s, row) in out.items()}
