@@ -223,7 +223,7 @@ def test_read_the_photo_list_from_the_album():
     assert parser.get_album(response) == {'images': [
         'https://img2.example.test/house/a.jpg!1000x.water2.jpg',
         'https://img1.example.test/house/b.jpg!1000x.water2.jpg',
-    ]}
+    ], 'photo_count': 2}
 
 
 @pytest.mark.parametrize('fixture', EVERY_HOUSE + [PARKING])

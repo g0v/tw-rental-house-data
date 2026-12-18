@@ -88,8 +88,25 @@ def get_detail_raw_attrs(response):
         **get_description(response),
         **get_misc_info(response),
         **get_contact(response),
-        **get_album(response)
+        **get_album(response),
+        **get_publish_info(response)
     }
+
+def get_publish_info(response):
+    '''
+    .publish-info 此房屋在11月18日發佈 (4小時內更新) / 此房屋在5天前發佈
+
+    Kept as 591 words it, one entry per span. There is no year in it and a
+    recent house only gets a relative time, turning it into a date takes the
+    day of the crawl - see detail_derived.get_posted_at. Key absent when the
+    page has no such block.
+    '''
+    info = [
+        text.strip()
+        for text in response.css('.publish-info span::text').getall()
+        if text.strip()
+    ]
+    return {'publish_info': info} if info else {}
 
 def get_album(response):
     '''
@@ -97,13 +114,28 @@ def get_album(response):
     redesign (the pre-2026 gallery was filled in by JS, hence never parsed).
     Real URLs live in data-src; src holds an inline SVG placeholder.
     Order kept, duplicates dropped; key absent when the page has no album.
+
+    The strip only carries the first five photos. How many there are is on
+    the 「查看全部10張照片」 button, which 591 leaves out when the strip already
+    shows them all - `photo_count` is that number, or the length of the strip.
     '''
     urls = []
     for url in response.css('section.album img::attr(data-src)').getall():
         url = (url or '').strip()
         if url and not url.startswith('data:') and url not in urls:
             urls.append(url)
-    return {'images': urls} if urls else {}
+
+    if not urls:
+        return {}
+
+    photo_count = len(urls)
+    for text in response.css('section.album ::text').getall():
+        matched = re.search(r'查看全部\s*(\d+)\s*張照片', text)
+        if matched:
+            photo_count = int(matched.group(1))
+            break
+
+    return {'images': urls, 'photo_count': photo_count}
 
 
 def get_title(response):

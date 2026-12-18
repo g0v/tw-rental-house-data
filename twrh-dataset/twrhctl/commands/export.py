@@ -1,6 +1,7 @@
 '''export（twrhctl 版，無 Django；由 django/rental/management/commands/export.py 搬來。
 只有 --source snapshot（預設即是）；DB 路徑與 -u 拒跑。TWRHCTL_EXPORT_ZIP_DIR 可改月包落點）。'''
 import argparse
+import json
 import shutil
 from os import path, mkdir, remove, listdir, environ
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -9,6 +10,10 @@ from datetime import datetime, date, timedelta
 from twrhctl.base import BaseCommand, CommandError
 from twrhctl import tz as timezone   # make_aware／localtime 同介面
 from twrhctl.export import RawExport
+
+# 公開資料集版本（docs/schema-1.0-draft.md §3.9）：1.0 自 202612 月包起。
+# TWRH_EXPORT_SCHEMA=0.3 是停損開關（1.0 驗收沒過、當月照 0.3 出）；2026 年度包也用 0.3
+DEFAULT_SCHEMA = environ.get('TWRH_EXPORT_SCHEMA') or '1.0'
 
 # TODO: uniq support postgres only
 
@@ -113,6 +118,19 @@ class Command(BaseCommand):
         )
 
         parser.add_argument(
+            '--schema',
+            default=DEFAULT_SCHEMA,
+            choices=['0.3', '1.0'],
+            help='公開資料集版本：1.0（預設）或 0.3（舊欄位表，年度包與停損用）'
+        )
+
+        parser.add_argument(
+            '--no-upload',
+            action='store_true',
+            help='1.0 的價格帳檢查點只寫本地、不上 S3（本機重放用）'
+        )
+
+        parser.add_argument(
             '-01',
             '--01-instead-of-truefalse',
             dest='use_01',
@@ -156,14 +174,22 @@ class Command(BaseCommand):
         to_date += timedelta(days=1)
 
         source = options['source']
+        schema = options['schema']
+        upload = not options['no_upload']
 
         if all_in_one:
-          self.export_everything(from_date, to_date, options['outfile'], source=source)
+          self.export_everything(from_date, to_date, options['outfile'], source=source,
+                                 schema=schema, upload=upload,
+                                 # --both 的窗比 -t 多一天（這裡的 to_date 已 +1、
+                                 # export_everything 再 +1 當排他上界）——0.3 起的既有行為
+                                 last_day=to_date)
         else:
           if need_uniq:
               raise CommandError('-u（Deduplicated）只有 DB 路徑，twrhctl 不支援（去重交給 csv-aggregator）')
           else:
-              tool = RawExport(source=source)
+              # to_date 已是窗尾＋1 天（排他），帳的 as-of 是窗尾那天
+              tool = RawExport(source=source, schema=schema,
+                               ledger=lambda: self.price_ledger(schema, to_date - timedelta(days=1), upload))
 
           tool.print(
               from_date,
@@ -193,10 +219,40 @@ class Command(BaseCommand):
             'year': is_end_of_year
         }
 
+    def price_ledger(self, schema, as_of, upload=True):
+        '''1.0 的「首見月租金」「價格變動次數」要的價格帳（rental/pricehist.py），as-of 窗尾那天。
+        帳建不起來不擋出貨：兩欄整欄 '-'（實驗中欄位），印 !!! 留給事後補。'''
+        if schema != '1.0':
+            return None
+        from rental import pricehist
+        as_of = as_of.date() if hasattr(as_of, 'date') else as_of
+        bucket = environ.get('TWRH_RAW_BUCKET')
+        try:
+            return pricehist.build('591', as_of, read_bucket=bucket,
+                                   upload_bucket=bucket if upload else None)
+        except Exception as err:  # noqa: BLE001
+            print('!!! 價格帳建不起來，「首見月租金」「價格變動次數」本次不出值：{!r}'.format(err))
+            return None
+
+    def write_meta(self, tmp_dir, tool, period, kind='raw'):
+        '''schema 1.0：zip 內附 `_meta.json`（版本、列數、欄位狀態；§3.2）。'''
+        from twrhctl.export import schema10
+        parser_versions = None
+        if tool.window is not None and tool.window.parser_versions:
+            parser_versions = {name: tool.window.parser_versions
+                               for name in tool.vendor_stats if name != '_total'}
+        meta = schema10.build_meta(kind, period, timezone.localtime(), tool.vendor_stats,
+                                   tool.headers, parser_versions=parser_versions)
+        with open(path.join(tmp_dir, '_meta.json'), 'w', encoding='utf-8') as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1)
+
     def zip_everything(self, tmp_dir, prefix, type='raw'):
         zip_name = path.join(self.zip_dir, '[{}][CSV][{}] TW-Rental-Data.zip'.format(prefix, type.capitalize()))
         csv_postfix = list(map(lambda name: '-{}{}'.format(type, name), ['-01.csv', '-01.json', '.csv', '.json']))
         with ZipFile(zip_name, 'w', compression=ZIP_DEFLATED) as zip:
+            meta_path = path.join(tmp_dir, '_meta.json')
+            if path.isfile(meta_path):
+                zip.write(meta_path, arcname=path.join(self.default_export_dir, '_meta.json'))
             for postfix in csv_postfix:
                 filename = '{}{}'.format(prefix, postfix)
                 filepath = path.join(tmp_dir, filename)
@@ -214,15 +270,21 @@ class Command(BaseCommand):
             for f in listdir(tmp_dir):
                 zip.write(path.join(tmp_dir, f), arcname=path.join(self.default_export_dir, f))
 
-    def export_everything(self, from_date, to_date, prefix, source='db'):
+    def export_everything(self, from_date, to_date, prefix, source='db', schema='0.3',
+                          upload=True, last_day=None):
+        # last_day＝窗內最後一個日曆日（價格帳的 as-of、_meta 的 period）。periodic 傳進來的
+        # to_date 就是它；--both 傳的是已 +1 的排他上界，由呼叫端另給（下面再 +1 是 0.3 起的
+        # 既有行為：SnapshotWindow 逐日找檔，多出來那天沒有檔就略過）
+        last_day = last_day or to_date
 
         to_date += timedelta(days=1)
         tmp_dir = mkdtemp()
         outfile_prefix = path.join(tmp_dir, prefix)
 
-        print('#### Export everything in {} ####'.format(prefix))
+        print('#### Export everything in {} (schema {}) ####'.format(prefix, schema))
         # uniq = UniqExport()
-        raw = RawExport(source=source)
+        raw = RawExport(source=source, schema=schema,
+                        ledger=lambda: self.price_ledger(schema, last_day, upload))
 
         # export tf raw + json
         raw.print(
@@ -232,6 +294,8 @@ class Command(BaseCommand):
             outfile='{}-raw'.format(outfile_prefix)
         )
 
+        if schema == '1.0':
+            self.write_meta(tmp_dir, raw, self.period_of(from_date, last_day))
         self.zip_everything(tmp_dir, prefix, 'raw')
         shutil.rmtree(tmp_dir)
 
@@ -251,7 +315,16 @@ class Command(BaseCommand):
         # self.zip_everything(tmp_dir, prefix, 'deduplicated')
         # shutil.rmtree(tmp_dir)
 
-    def handle_periodic(self, source='db'):
+    @staticmethod
+    def period_of(from_date, last_date):
+        '''`_meta.json` 的 period：整月窗寫 YYYY-MM，其餘寫起訖日。'''
+        first, last = from_date.date(), last_date.date()
+        if first.day == 1 and (last + timedelta(days=1)).day == 1 \
+                and (first.year, first.month) == (last.year, last.month):
+            return first.strftime('%Y-%m')
+        return '{}..{}'.format(first.isoformat(), last.isoformat())
+
+    def handle_periodic(self, source='db', schema='0.3'):
         today = self.target_now()
 
         # 每月 1 日出「上個月」（2026-09-07）。S3a 起來源是 snapshot 分區、日期顯式，
@@ -268,7 +341,7 @@ class Command(BaseCommand):
         self.export_everything(
             timezone.make_aware(datetime.combine(last_month_start, datetime.min.time())),
             timezone.make_aware(datetime.combine(last_month_end, datetime.min.time())),
-            month_prefix, source=source)
+            month_prefix, source=source, schema=schema)
 
         # don't do quarterly & annual export during periodic task,
         # as this task has to be run in a more powerful instance
@@ -291,6 +364,6 @@ class Command(BaseCommand):
         is_periodic = options['is_periodic'] is not False
 
         if is_periodic:
-            self.handle_periodic(source=options['source'])
+            self.handle_periodic(source=options['source'], schema=options['schema'])
         else:
             self.handle_manual(**options)

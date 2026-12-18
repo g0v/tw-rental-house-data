@@ -62,7 +62,17 @@ class SnapshotWindow:
     '''窗內逐戶最後一列，支援 len()／切片，可直接餵 django Paginator。'''
 
     def __init__(self, from_date, to_date, vendor='591', vendor_id=None,
-                 columns=None, sort_desc=True):
+                 columns=None, sort_desc=True, schema='0.3', ledger=None):
+        # schema '1.0'：新欄位平日直接讀 snapshot 列；列上沒有的（上線前的 detail）才在建窗時
+        # 掃 vendor_extra 補算（schema10.py 的例外路徑）。
+        # ledger＝價格帳（rental/pricehist.py）或回傳它的零引數函數（用到才建），列上沒有價格
+        # carry 欄時才查；None＝那些列兩個價格欄不出值
+        self.schema = schema
+        self.ledger = ledger
+        self._extra = {}         # 例外路徑：house_id -> schema10.EXTRA_KEYS 順序的 tuple
+        self.n_fallback = 0      # 走例外路徑補算推導欄的戶數
+        self.n_ledger = 0        # 查價格帳的戶數
+        self.parser_versions = {}
         self.vendor = vendor
         self.vendor_id = vendor_id
         self.from_date = from_date
@@ -116,7 +126,12 @@ class SnapshotWindow:
             rows = by_day.get(date_str)
             if not rows:
                 continue
-            table = pq.read_table(path, columns=self._columns)
+            columns = self._columns
+            if columns is not None:
+                # 舊日檔沒有後來才加的欄（1.0 的推導欄／價格 carry 欄）
+                have = set(pq.read_schema(path).names)
+                columns = [c for c in columns if c in have]
+            table = pq.read_table(path, columns=columns)
             idx = [i for _hid, i in rows]
             table = table.take(idx)
             keep_local = []
@@ -124,10 +139,52 @@ class SnapshotWindow:
                 if self._in_window(table, local, hid):
                     keep_local.append(local)
                     kept.append((hid, date_str, len(keep_local) - 1))
+            if self.schema == '1.0':
+                from . import schema10
+
+                def col(name):
+                    return table.column(name).to_pylist() if name in table.column_names \
+                        else [None] * table.num_rows
+                detail_versions, parser_versions = col('detail_parsed_version'), col('parser_version')
+                for local in keep_local:
+                    version = parser_versions[local]
+                    if version:
+                        self.parser_versions[version] = self.parser_versions.get(version, 0) + 1
+                stale = [(rows[local][0], rows[local][1]) for local in keep_local
+                         if schema10.needs_fallback(detail_versions[local])]
+                self.n_fallback += len(stale)
+                self._derive_extra(path, stale)
             # 空 list 會被 pyarrow 推成 null 型別的索引，take 沒有那個 kernel——某一天沒有任何戶
             # 通過窗選時（小窗、測試資料、剛冷啟）整支 export 會炸；明講型別
             self._tables[date_str] = table.take(pa.array(keep_local, type=pa.int64()))
         self._index = sorted(kept, key=lambda r: r[0], reverse=sort_desc)
+
+    def _derive_extra(self, path, wanted):
+        '''schema 1.0：對這一天要出的戶，逐批掃重欄、當場推導成小 tuple。
+        wanted＝[(house_id, 檔內列號)]。整份 dict 不留在記憶體（月窗十幾萬戶 × 數 KB）。'''
+        from . import schema10
+        if not wanted:
+            return
+        by_idx = {i: hid for hid, i in wanted}
+        pf = pq.ParquetFile(path)
+        have = set(pf.schema_arrow.names)
+        columns = [c for c in schema10.HEAVY_COLUMNS + ('last_detail_at', 'crawled_at')
+                   if c in have]
+        offset = 0
+        for batch in pf.iter_batches(batch_size=2000, columns=columns):
+            n = batch.num_rows
+            hits = [i for i in range(offset, offset + n) if i in by_idx]
+            if hits:
+                cols = {name: batch.column(name) for name in batch.schema.names}
+
+                def cell(name, i):
+                    return cols[name][i - offset].as_py() if name in cols else None
+
+                for i in hits:
+                    crawled = cell('last_detail_at', i) or cell('crawled_at', i)
+                    self._extra[by_idx[i]] = schema10.derive_extra(
+                        cell('vendor_extra', i), crawled)
+            offset += n
 
     def _in_window(self, table, local, hid):
         '''DB 路徑的三道篩對映（2026-09-18 首次 exportcheck 校準過）：
@@ -197,7 +254,17 @@ class SnapshotWindow:
         for column in _JSON_COLUMNS:
             parsed = json.loads(raw[column]) if raw.get(column) else {}
             row[column] = parsed
+        if self.schema == '1.0':
+            from . import schema10
+            hid = raw['vendor_house_id']
+            schema10.decorate_row(row, raw, self._extra.get(hid), lambda: self._ledger_entry(hid))
         return row
+
+    def _ledger_entry(self, hid):
+        if callable(self.ledger):
+            self.ledger = self.ledger()   # 用到才建（平日每一列都有 carry 欄，不必建）
+        self.n_ledger += 1
+        return self.ledger.get(hid) if self.ledger is not None else None
 
 
 def decorate_json_keys(row, headers):

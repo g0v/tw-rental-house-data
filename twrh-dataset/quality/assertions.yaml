@@ -197,6 +197,86 @@ checks:
     sample_n: fill_rate.n
     min_samples: 5000   # diff 模式的非合成樣本日常約 8–10k
     rolling_median_within_abs: 0.15
+  # schema 1.0 的推導欄（parsed_version 3 起每晚落地）：水位高低差很多（每度電價只有
+  # 2% 上下），用相對差；上線後歷史不足 min_history 份時引擎自動暫緩
+  - id: detail.fill.vendor_posted_at
+    stage: detail
+    metric: fill_rate.vendor_posted_at
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.n_imgs
+    stage: detail
+    metric: fill_rate.n_imgs
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.electricity_fee_type
+    stage: detail
+    metric: fill_rate.electricity_fee_type
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.electricity_fee_per_kwh
+    stage: detail
+    metric: fill_rate.electricity_fee_per_kwh
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.water_fee_type
+    stage: detail
+    metric: fill_rate.water_fee_type
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.charges_agent_fee
+    stage: detail
+    metric: fill_rate.charges_agent_fee
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.agent_fee_months
+    stage: detail
+    metric: fill_rate.agent_fee_months
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.min_lease_months
+    stage: detail
+    metric: fill_rate.min_lease_months
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.tenant_requirements
+    stage: detail
+    metric: fill_rate.tenant_requirements
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.legal_use
+    stage: detail
+    metric: fill_rate.legal_use
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.decoration_level
+    stage: detail
+    metric: fill_rate.decoration_level
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.floor_ping_building
+    stage: detail
+    metric: fill_rate.floor_ping_building
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
+  - id: detail.fill.tags
+    stage: detail
+    metric: fill_rate.tags
+    sample_n: fill_rate.n
+    min_samples: 5000
+    rolling_median_within: 0.3
   - id: detail.fill.contact
     stage: detail
     metric: fill_rate.contact

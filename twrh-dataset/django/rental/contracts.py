@@ -19,7 +19,7 @@ import json
 from datetime import date, datetime
 
 LIST_STUB_VERSION = 1
-PARSED_VERSION = 2   # 2：加 vendor_extra（2026-09-14）
+PARSED_VERSION = 3   # 2：加 vendor_extra（2026-09-14）；3：加 DERIVED_FIELDS（schema 1.0）
 
 # --- 型別代號（與 pyarrow 解耦，pack 時再映射） -------------------------------
 STR, I32, I64, F64, BOOL, TS, JSON = 'str', 'i32', 'i64', 'f64', 'bool', 'ts', 'json'
@@ -119,6 +119,36 @@ PARSED_FIELDS = [
     ('parsed_version', I32),
 ]
 
+# parsed_version 3（schema 1.0，2026-12）：套件 2.6.0 起 detail item 帶的推導欄
+# （scrapy_twrh rental591/detail_derived.py，全部出自同一頁 detail）。每晚算好落地，
+# snapshot 跟著攜帶，export 只讀欄位；版本 3 之前的列才由 export 從 vendor_extra 補算。
+# 與其他 parsed 欄不同：**版本 3 的 detail 列對這些欄是 None 也照蓋**（snapshot.fold）——
+# 它們出自自由文字，「這次頁面沒寫」就是現況，留舊值會把刊登者刪掉的條件一直帶下去。
+DERIVED_FIELDS = [
+    ('vendor_posted_at', STR),           # 平台宣稱的刊登日 YYYY-MM-DD
+    ('n_imgs', I32),                     # 「查看全部 N 張照片」
+    ('electricity_fee_type', I32),
+    ('electricity_fee_per_kwh', F64),
+    ('water_fee_type', I32),
+    ('charges_agent_fee', BOOL),
+    ('agent_fee_months', F64),
+    ('min_lease_months', F64),
+    ('tenant_requirements', JSON),       # list[str]
+    ('legal_use', I32),
+    ('decoration_level', I32),
+    ('floor_ping_building', F64),
+    ('tax_deductible', BOOL),
+    ('household_registration_ok', BOOL),
+    ('accepts_rent_subsidy', BOOL),
+    ('is_social_housing', BOOL),
+    ('tags', JSON),                      # list[str]
+]
+DERIVED_NAMES = tuple(name for name, _ in DERIVED_FIELDS)
+PARSED_FIELDS += DERIVED_FIELDS
+# 推導一定會給值的欄（enum，沒寫＝0 未填）：item 有它＝這列是推導過的
+# （591 的車位刊登套件只出基本欄、不推導，那些列照實標 2；export 本來就不出車位）
+_DERIVED_MARKER = 'electricity_fee_type'
+
 # deal event（4d 前置）：591 成交列表一筆＝一個事件；detail 404／list 消失不在這裡，
 # 那是 snapshot 摺疊時的推導（deal_source='inferred'）
 DEAL_EVENT_FIELDS = [
@@ -145,10 +175,14 @@ SNAPSHOT_CARRY_FIELDS = [
     ('first_seen_at', TS),               # 首見（n_day_deal 推導的起點）
     ('deal_source', STR),                # deals｜inferred：DEAL 狀態的來源（#10 拍板）
     ('snapshot_version', I32),
+    # snapshot_version 2（schema 1.0，2026-12）
+    ('detail_parsed_version', I32),      # 上次 detail 那列的 parsed_version（<3＝推導欄沒算過）
+    ('first_monthly_price', I64),        # 第一次觀測到的月租金；2026-09-01 就在架的戶不可知＝NULL
+    ('n_price_changes', I32),            # 月租金改變次數（2026-09-01 起）；NULL＝還沒觀測到月租金
 ]
 SNAPSHOT_FIELDS = [f for f in PARSED_FIELDS if f[0] not in ('run', 'parsed_version')] \
     + SNAPSHOT_CARRY_FIELDS
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 
 _SCALAR_FROM_ITEM = {name for name, _ in PARSED_FIELDS} - {
     'vendor', 'vendor_house_id', 'date', 'run', 'crawled_at',
@@ -207,7 +241,8 @@ def parsed_row(vendor_short, house_id, date_str, run, crawled_at,
         'run': run,
         'crawled_at': crawled_at.isoformat(),
         'parser_version': parser_version,
-        'parsed_version': PARSED_VERSION,
+        # 套件 < 2.6.0 的 item 沒有推導欄：照實標 2，export 才知道要從 vendor_extra 補算
+        'parsed_version': PARSED_VERSION if generic_fields.get(_DERIVED_MARKER) is not None else 2,
         'rough_lat': None,
         'rough_lng': None,
         'author_key': None,

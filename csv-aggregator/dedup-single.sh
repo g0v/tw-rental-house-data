@@ -35,14 +35,25 @@ fi
 
 mv $tempDir/raw/tw-rental-data/*-raw.csv $tempDir/raw
 
-cp dedup-single.sql $tempDir
+# schema 1.0 的月包帶 _meta.json：改以「重複物件群組編碼」合併（dedup-1.0.sql），
+# 產物也附 _meta.json；沒有的（0.3）照舊
+sql=dedup-single.sql
+if [ -f "$tempDir/raw/tw-rental-data/_meta.json" ]; then
+  sql=dedup-1.0.sql
+  ln -s "$(ls $tempDir/raw/*-raw.csv)" $tempDir/dedup-in.csv
+fi
+cp $sql $tempDir
 
-echo "Merge files..."
-(cd $tempDir; clickhouse local --queries-file dedup-single.sql)
+echo "Merge files... ($sql)"
+(cd $tempDir; clickhouse local --queries-file $sql)
 
 ls -l $tempDir/result/deduplicated.csv
 
 mv $tempDir/result/deduplicated.csv "$tempDir/tw-rental-data/$targetName-deduplicated.csv"
+if [ $sql = dedup-1.0.sql ]; then
+  python3 meta.py --kind deduplicated --csv "$tempDir/tw-rental-data/$targetName-deduplicated.csv" \
+    --out $tempDir/tw-rental-data/_meta.json $tempDir/raw/tw-rental-data/_meta.json
+fi
 (cd $tempDir; zip -r "[$targetName][CSV][Deduplicated] TW-Rental-Data.zip" tw-rental-data/)
 
 echo "Result:"

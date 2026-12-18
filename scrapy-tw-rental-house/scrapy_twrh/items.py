@@ -66,6 +66,27 @@ class GenericHouseItem(Item):
     author = Field()
     agent_org = Field()
     imgs = Field()
+    # schema 1.0 (2.6.0), see spiders/rental591/detail_derived.py.
+    # every one of them is None / absent when the page does not say
+    tags = Field()
+    # date the vendor claims the house was posted at
+    vendor_posted_at = Field()
+    electricity_fee_type = Field()
+    electricity_fee_per_kwh = Field()
+    water_fee_type = Field()
+    charges_agent_fee = Field()
+    agent_fee_months = Field()
+    min_lease_months = Field()
+    tenant_requirements = Field()
+    legal_use = Field()
+    decoration_level = Field()
+    floor_ping_building = Field()
+    # how many photos the house has, `imgs` only holds the first five
+    n_imgs = Field()
+    tax_deductible = Field()
+    household_registration_ok = Field()
+    accepts_rent_subsidy = Field()
+    is_social_housing = Field()
 
 
 class RawHouseItem(Item):

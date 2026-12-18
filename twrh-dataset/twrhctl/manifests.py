@@ -48,7 +48,23 @@ FILL_RATE_FIELDS = [
     'transportation', 'has_tenant_restriction', 'has_gender_restriction',
     'gender_restriction', 'can_cook', 'allow_pet', 'facilities',
     'contact', 'agent_org', 'imgs',
+    # schema 1.0 的推導欄（contracts.DERIVED_FIELDS，parsed_version 3 起）。四個政策布林
+    # 出自 tags、有 tags 就一定有值，不另外追
+    'vendor_posted_at', 'n_imgs', 'electricity_fee_type', 'electricity_fee_per_kwh',
+    'water_fee_type', 'charges_agent_fee', 'agent_fee_months', 'min_lease_months',
+    'tenant_requirements', 'legal_use', 'decoration_level', 'floor_ping_building', 'tags',
 ]
+# 推導欄裡「有值」要另外定義的：enum 的 0＝未填（頁面沒寫）、list 欄落地是 JSON 字串
+_ZERO_IS_UNFILLED = ('electricity_fee_type', 'water_fee_type', 'legal_use', 'decoration_level')
+_EMPTY_JSON_IS_UNFILLED = ('tenant_requirements', 'tags')
+
+
+def _is_filled(field, value):
+    if field in _ZERO_IS_UNFILLED and value == 0:
+        return False
+    if field in _EMPTY_JSON_IS_UNFILLED and value in ('[]', 'null'):
+        return False
+    return is_filled(value)
 
 
 def _ts_of(date_obj):
@@ -300,7 +316,7 @@ def _partitions_detail_manifest(date_obj, source):
                 value = p.get(key)
                 if value is None and field in _LIST_ONLY_FILL:
                     value = (day.by_id.get(p['vendor_house_id']) or {}).get(field)
-                filled += 1 if is_filled(value) else 0
+                filled += 1 if _is_filled(field, value) else 0
             fill_rate[field] = round(filled / len(fill_sample), 4)
 
     generics = [{

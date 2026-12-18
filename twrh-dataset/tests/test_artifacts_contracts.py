@@ -56,7 +56,19 @@ class ContractTests(unittest.TestCase):
         extra = contracts.parsed_row('591', 'h1', TEST_DATE, 'run', now, '2.4.0', {},
                                      vendor_extra={'b': 1, 'a': '甲'})['vendor_extra']
         self.assertEqual(extra, '{"a": "甲", "b": 1}')              # 整份 dict、鍵排序、不轉義
-        self.assertEqual(contracts.PARSED_VERSION, 2)
+        self.assertEqual(contracts.PARSED_VERSION, 3)
+        self.assertEqual(row['parsed_version'], 2)   # item 沒有推導欄（套件 < 2.6.0）：照實標 2
+        from datetime import date
+        derived = contracts.coerce_row(contracts.parsed_row('591', 'h1', TEST_DATE, 'run', now, '2.6.0', {
+            'electricity_fee_type': enums.ElectricityFeeType.刊登者自訂, 'legal_use': enums.LegalUseType.未填,
+            'tags': ['可報稅'], 'tenant_requirements': None, 'tax_deductible': True,
+            'is_social_housing': False, 'vendor_posted_at': date(2026, 11, 28), 'min_lease_months': 0.5,
+        }), contracts.PARSED_FIELDS)
+        self.assertEqual(derived['parsed_version'], 3)
+        self.assertEqual((derived['electricity_fee_type'], derived['legal_use']), (3, 0))
+        self.assertEqual((derived['tags'], derived['tenant_requirements']), ('["可報稅"]', None))
+        self.assertEqual((derived['tax_deductible'], derived['is_social_housing']), (True, False))
+        self.assertEqual((derived['vendor_posted_at'], derived['min_lease_months']), ('2026-11-28', 0.5))
         self.assertEqual(set(coerced), {name for name, _ in contracts.PARSED_FIELDS})
         contracts.arrow_schema(contracts.PARSED_FIELDS)   # pyarrow 可建
 

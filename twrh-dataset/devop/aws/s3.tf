@@ -116,6 +116,9 @@ resource "aws_iam_role_policy" "crawler_raw_upload" {
           "${aws_s3_bucket.raw.arn}/snapshot/*",
           # S3c 全戶最新狀態總表：daily/ 一天一檔（同 key 重跑覆寫）、monthly/ 每月 1 日檢查點
           "${aws_s3_bucket.raw.arn}/latest/*",
+          # schema 1.0 價格帳檢查點（rental/pricehist.py）：snapshotfold 上線那一晚與 export 的
+          # 例外路徑讀寫；一個 as-of 日一檔、同 key 已存在不覆蓋
+          "${aws_s3_bucket.raw.arn}/pricehist/*",
         ]
       },
       {
