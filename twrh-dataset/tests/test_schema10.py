@@ -1,0 +1,268 @@
+'''schema 1.0 匯出：價格帳、重複鍵、新欄位推導、0.3 輸出不變。
+
+    poetry run python -m unittest tests.test_schema10
+'''
+import csv
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from rental import contracts, dupkey, pricehist
+from twrhctl.export import RawExport, schema10
+from twrhctl.export.snapshot_source import SnapshotWindow
+
+TPE = timezone(timedelta(hours=8))
+
+
+def ts(day, hour=3):
+    return datetime(2026, 12, day, hour, tzinfo=TPE)
+
+
+def snapshot_row(hid, **over):
+    row = {name: None for name, _ in contracts.SNAPSHOT_FIELDS}
+    row.update({
+        'vendor': '591', 'vendor_house_id': hid, 'date': '2026-12-01', 'deal_status': 0,
+        'top_region': 0, 'sub_region': 1, 'property_type': 1, 'building_type': 0,
+        'floor': 3, 'total_floor': 5, 'floor_ping': 8.04, 'apt_feature_code': '00010100',
+        'rough_lat': 25.04412, 'rough_lng': 121.56789, 'monthly_price': 12000,
+        'additional_fee': '{"eletricity": true}', 'facilities': '{"桌椅": true, "床": true}',
+        'living_functions': '{"school": true}', 'transportation': '{"bus": 2}',
+        'first_seen_at': ts(1), 'last_seen_at': ts(1), 'last_detail_at': ts(1),
+        'crawled_at': ts(1), 'parser_version': '2.6.0',
+        'snapshot_version': contracts.SNAPSHOT_VERSION,
+    })
+    row.update(over)
+    return row
+
+
+def write_snapshot(base, date_str, rows):
+    path = os.path.join(base, 'snapshot', '591', date_str + '.parquet')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    schema = contracts.arrow_schema(contracts.SNAPSHOT_FIELDS)
+    rows = sorted(rows, key=lambda r: r['vendor_house_id'])
+    cols = {name: [contracts.coerce_value(r.get(name), kind) for r in rows]
+            for name, kind in contracts.SNAPSHOT_FIELDS}
+    pq.write_table(pa.table(cols, schema=schema), path)
+    return path
+
+
+EXTRA = {
+    'tags': ['可報稅', '租金補貼'],
+    'publish_info': ['此房屋在11月28日發佈'],
+    'certificate_status': '2',
+    'service': {'最短租期': '一年', '身份要求': '學生、上班族'},
+    'misc': {'電費': ['一度5.5元'], '水費': ['臺水繳費'], '服務費': ['半個月租金'],
+             '法定用途': ['見使照'], '裝潢程度': ['簡易裝潢'], '建物坪數': ['13.60坪 (不含公設)']},
+}
+
+
+class PriceLedgerTests(unittest.TestCase):
+    def test_counts_changes_and_keeps_first_price(self):
+        ledger = {}
+        pricehist.apply_day(ledger, ['a', 'b'], [10000, 8000], '2026-09-01')
+        pricehist.apply_day(ledger, ['a', 'b', 'c'], [10000, None, 5000], '2026-09-02')
+        pricehist.apply_day(ledger, ['a', 'c'], [9500, 5000], '2026-09-03')
+        pricehist.apply_day(ledger, ['a'], [10000], '2026-09-04')
+        self.assertEqual(ledger['a'], ['2026-09-01', 10000, 10000, 2])
+        self.assertEqual(ledger['b'], ['2026-09-01', 8000, 8000, 0])   # None 不算改價
+        self.assertEqual(ledger['c'], ['2026-09-02', 5000, 5000, 0])
+
+    def test_first_price_unknown_for_houses_present_on_day_one(self):
+        ledger = {}
+        pricehist.apply_day(ledger, ['old'], [10000], pricehist.LEDGER_START)
+        pricehist.apply_day(ledger, ['new'], [7000], '2026-09-02')
+        self.assertFalse(pricehist.first_price_known(ledger['old']))
+        self.assertTrue(pricehist.first_price_known(ledger['new']))
+        self.assertFalse(pricehist.first_price_known(None))
+
+    def test_build_replays_from_latest_checkpoint_and_tolerates_a_missing_day(self):
+        with tempfile.TemporaryDirectory() as base:
+            os.environ['TWRH_ARTIFACT_DIR'] = base
+            try:
+                write_snapshot(base, '2026-09-01', [snapshot_row('1', monthly_price=10000)])
+                write_snapshot(base, '2026-09-02', [snapshot_row('1', monthly_price=9000),
+                                                    snapshot_row('2', monthly_price=5000)])
+                # 09-03 沒有檔
+                write_snapshot(base, '2026-09-04', [snapshot_row('1', monthly_price=9000),
+                                                    snapshot_row('2', monthly_price=5500)])
+                logs = []
+                first = pricehist.build('591', '2026-09-02', log=logs.append)
+                self.assertEqual(first['1'], ['2026-09-01', 10000, 9000, 1])
+                self.assertTrue(os.path.exists(pricehist.ledger_path('591', '2026-09-02')))
+
+                logs.clear()
+                second = pricehist.build('591', '2026-09-04', log=logs.append)
+                self.assertTrue(any('自檢查點 2026-09-02' in line for line in logs))
+                self.assertTrue(any('!!!' in line and '2026-09-03' in line for line in logs))
+                self.assertEqual(second['1'], ['2026-09-01', 10000, 9000, 1])
+                self.assertEqual(second['2'], ['2026-09-02', 5000, 5500, 1])
+
+                # 檢查點與從頭重放同值
+                os.remove(pricehist.ledger_path('591', '2026-09-02'))
+                os.remove(pricehist.ledger_path('591', '2026-09-04'))
+                self.assertEqual(pricehist.build('591', '2026-09-04', log=logs.append), second)
+            finally:
+                os.environ.pop('TWRH_ARTIFACT_DIR', None)
+
+
+class DupKeyTests(unittest.TestCase):
+    def test_same_as_the_survey_tool(self):
+        row = snapshot_row('1')
+        # 序列化規則出現在已發布資料集：坪數一位小數、座標四位、None 為空字串、| 串接
+        import hashlib
+        expect = hashlib.sha1('0|1|1|0|3|5|8.0|00010100|25.0441|121.5679'.encode()).hexdigest()[:16]
+        self.assertEqual(dupkey.dup_key(row), expect)
+        self.assertEqual(dupkey.dup_key(dict(row, floor_ping=8.02)), expect)
+        self.assertNotEqual(dupkey.dup_key(dict(row, floor=None)), expect)
+
+    def test_no_key_without_coordinate_or_ping(self):
+        for name in ('rough_lat', 'rough_lng', 'floor_ping'):
+            self.assertIsNone(dupkey.dup_key(snapshot_row('1', **{name: None})))
+
+
+class DeriveExtraTests(unittest.TestCase):
+    def test_from_stored_dict(self):
+        got = dict(zip(schema10.EXTRA_KEYS, schema10.derive_extra(
+            json.dumps(EXTRA, ensure_ascii=False), '["a.jpg", "b.jpg"]', ts(3))))
+        self.assertEqual(got['vendor_posted_at'], '2026-11-28')
+        self.assertEqual(got['electricity_fee_type'], 3)
+        self.assertEqual(got['electricity_fee_per_kwh'], 5.5)
+        self.assertEqual(got['water_fee_type'], 1)
+        self.assertIs(got['charges_agent_fee'], True)
+        self.assertEqual(got['agent_fee_months'], 0.5)
+        self.assertEqual(got['min_lease_months'], 12)
+        self.assertEqual(got['tenant_requirements'], '學生|上班族')
+        self.assertEqual(got['legal_use'], 15)
+        self.assertEqual(got['decoration_level'], 2)
+        self.assertEqual(got['floor_ping_building'], 13.6)
+        self.assertIs(got['contact_verified'], True)
+        self.assertIs(got['tax_deductible'], True)
+        self.assertIs(got['is_social_housing'], False)
+        self.assertEqual(got['tags'], '可報稅|租金補貼')
+        self.assertEqual(got['n_imgs'], 2)
+        self.assertIs(type(got['legal_use']), int)   # 不是 IntEnum：3.10 的 str() 會印成員名
+
+    def test_without_a_dict_everything_is_blank(self):
+        got = schema10.derive_extra(None, None, ts(3))
+        self.assertEqual(got, tuple(None for _ in schema10.EXTRA_KEYS))
+
+
+class ExportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = self.tmp.name
+        os.environ['TWRH_ARTIFACT_DIR'] = self.base
+        extra = json.dumps(EXTRA, ensure_ascii=False)
+        write_snapshot(self.base, '2026-12-01', [
+            snapshot_row('100', vendor_extra=extra, imgs='["a.jpg"]'),
+            snapshot_row('200'),
+        ])
+        write_snapshot(self.base, '2026-12-02', [
+            snapshot_row('100', date='2026-12-02', monthly_price=11000, vendor_extra=extra,
+                         imgs='["a.jpg"]', last_seen_at=ts(2)),
+            snapshot_row('200', date='2026-12-02', last_seen_at=ts(2)),
+            snapshot_row('300', date='2026-12-02', first_seen_at=ts(2), last_seen_at=ts(2),
+                         last_detail_at=ts(2), rough_lat=None, vendor_extra=extra,
+                         deal_status=2, deal_time=ts(2)),
+        ])
+
+    def tearDown(self):
+        os.environ.pop('TWRH_ARTIFACT_DIR', None)
+        self.tmp.cleanup()
+
+    def export(self, schema, ledger=None):
+        tool = RawExport(schema=schema, ledger=ledger)
+        out = os.path.join(self.base, 'out-' + schema)
+        tool.print(ts(1, 0), ts(3, 0), print_enum=False, outfile=out)
+        with open(out + '.csv', encoding='utf-8', newline='') as fh:
+            rows = list(csv.reader(fh))
+        return tool, rows[0], [dict(zip(rows[0], r)) for r in rows[1:]]
+
+    def test_1_0_keeps_every_0_3_column_in_place_and_appends(self):
+        _t3, head3, rows3 = self.export('0.3')
+        ledger = pricehist.build('591', '2026-12-02', log=lambda _l: None)
+        _t10, head10, rows10 = self.export('1.0', ledger)
+
+        self.assertEqual(head10[:len(head3)], head3)
+        self.assertEqual(len(head10), len(head3) + 23)
+        self.assertEqual(len(set(head10)), len(head10))
+        deprecated = {'附近有_學校？', '附近的公車站數', '提供家具_桌子？', '提供家具_椅子？'}
+        for old, new in zip(rows3, rows10):
+            for name in head3:
+                if name in deprecated:
+                    self.assertEqual(new[name], '-')
+                else:
+                    self.assertEqual(new[name], old[name], name)
+        # 0.3 照舊出這些欄的值
+        self.assertEqual(rows3[0]['附近有_學校？'], 'T')
+        self.assertEqual(rows3[0]['提供家具_桌子？'], 'T')
+
+    def test_1_0_new_columns(self):
+        ledger = pricehist.build('591', '2026-12-02', log=lambda _l: None)
+        _tool, _head, rows = self.export('1.0', ledger)
+        by = {r['物件編號']: r for r in rows}
+
+        a = by['100']
+        self.assertEqual(a['刊登平台刊登時間'], '2026-11-28')
+        self.assertEqual(a['首見月租金'], '12000')        # 12/2 改成 11000，首見價不變
+        self.assertEqual(a['月租金'], '11000')
+        self.assertEqual(a['價格變動次數'], '1')
+        self.assertEqual(a['在架天數'], '1')
+        self.assertEqual(len(a['重複物件群組編碼']), 16)
+        self.assertEqual(a['照片數'], '1')
+        self.assertEqual(a['電費計價方式'], '3')
+        self.assertEqual(a['每度電價'], '5.5')
+        self.assertEqual(a['收取服務費？'], 'T')
+        self.assertEqual(a['仲介服務費（月數）'], '0.5')
+        self.assertEqual(a['最短租期（月）'], '12')
+        self.assertEqual(a['身份要求'], '學生|上班族')
+        self.assertEqual(a['法定用途'], '15')
+        self.assertEqual(a['刊登者已驗證？'], 'T')
+        self.assertEqual(a['社會住宅？'], 'F')
+        self.assertEqual(a['提供家具_桌椅？'], 'T')
+        self.assertEqual(a['平台標籤'], '可報稅|租金補貼')
+
+        b = by['200']                                     # 沒有 dict：推導欄全 '-'
+        for name in ('刊登平台刊登時間', '電費計價方式', '法定用途', '可報稅？', '平台標籤', '照片數'):
+            self.assertEqual(b[name], '-', name)
+        self.assertEqual(b['重複物件群組編碼'], a['重複物件群組編碼'])
+        self.assertEqual(b['價格變動次數'], '0')
+
+        c = by['300']
+        self.assertEqual(c['首見月租金'], '12000')
+        self.assertEqual(c['重複物件群組編碼'], '-')      # 沒有座標不產生鍵
+        self.assertEqual(c['在架天數'], '0')
+
+    def test_meta(self):
+        tool, head, _rows = self.export('1.0')
+        meta = schema10.build_meta('raw', '2026-12', ts(3), tool.vendor_stats, tool.headers,
+                                   parser_versions={'591 租屋網': tool.window.parser_versions})
+        self.assertEqual(meta['dataset_version'], '1.0')
+        self.assertEqual(meta['encoding'], 'utf-8')
+        self.assertEqual(meta['rows'], 3)
+        self.assertEqual(set(meta['fields']), set(head))
+        self.assertEqual(meta['fields']['月租金'], {'status': 'stable'})
+        self.assertEqual(meta['fields']['法定用途'], {'status': 'experimental'})
+        self.assertEqual(meta['fields']['附近的公共自行車數（實驗中）'],
+                         {'status': 'deprecated', 'remove_in': '1.1'})
+        self.assertEqual(sum(1 for f in meta['fields'].values() if f['status'] == 'deprecated'), 14)
+        self.assertEqual(meta['vendors']['591 租屋網']['parser_versions'], {'2.6.0': 3})
+
+    def test_csv_has_no_bom(self):
+        _tool, _head, _rows = self.export('1.0')
+        with open(os.path.join(self.base, 'out-1.0.csv'), 'rb') as fh:
+            self.assertEqual(fh.read(3), '物'.encode('utf-8'))
+
+    def test_a_1_0_export_does_not_leak_into_a_later_0_3_one(self):
+        self.export('1.0')
+        _tool, _head, rows = self.export('0.3')
+        self.assertEqual(rows[0]['附近有_學校？'], 'T')
+
+
+if __name__ == '__main__':
+    unittest.main()

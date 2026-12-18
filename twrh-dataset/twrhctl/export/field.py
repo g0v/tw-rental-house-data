@@ -14,7 +14,8 @@ class Field():
         annotate=None,
         fn=None,
         child_fields=[],
-        source=None):
+        source=None,
+        deprecated=False):
 
         self.column = column
         self.zh = zh
@@ -23,6 +24,8 @@ class Field():
         self.annotate = annotate
         self.fn = fn
         self.child_fields = []
+        # schema 1.0：deprecated 欄保留在欄位表、值恆 '-'（下一版移除）
+        self.deprecated = deprecated
 
         if field:
             self.en = '{}_{}'.format(self.en, field)
@@ -36,6 +39,9 @@ class Field():
             self.child_fields.append(Field(**child))
 
     def to_human(self, val, use_tf=True):
+
+        if self.deprecated:
+            return '-'
 
         if self.fn:
             val = self.fn(val)
@@ -52,6 +58,9 @@ class Field():
         return val
 
     def to_machine(self, val):
+        if self.deprecated:
+            return None
+
         if self.fn:
             val = self.fn(val)
 

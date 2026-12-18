@@ -1,5 +1,6 @@
 '''Raw export（twrhctl 版：django/rental/libs/export/raw_export.py 的欄位定義＋snapshot 讀取端；
 DB 路徑（House queryset）隨 DB 退場不搬）。'''
+import copy
 import math
 
 from rental import vendors as vendor_registry
@@ -123,9 +124,26 @@ class RawExport(Export):
         'first_seen_at', 'last_seen_at', 'last_detail_at',
     ]
 
-    def __init__(self, source='snapshot'):
+    def __init__(self, source='snapshot', schema='0.3', ledger=None):
         super().__init__()
         self.source = source
+        # schema '1.0'（docs/schema-1.0-draft.md §3）：0.3 欄位表原樣在前、新欄位接在後面、
+        # deprecated 的 14 欄值恆 '-'。'0.3'＝完全照舊（2026 年度包用）
+        self.schema = schema
+        self.ledger = ledger
+        self.window = None
+        if schema == '1.0':
+            from . import schema10
+            # class 層的 Field 物件各實例共用——標 deprecated 前先複製，否則同一行程裡
+            # 之後的 0.3 實例（年度包、exportcheck）也會跟著出 '-'
+            for i, header in enumerate(self.headers):
+                if (header.column, header.field) in schema10.DEPRECATED:
+                    header = copy.copy(header)
+                    header.deprecated = True
+                    self.headers[i] = header
+            self.headers.extend(schema10.new_fields(enums))
+        elif schema != '0.3':
+            raise ValueError('unknown dataset schema: {}'.format(schema))
 
     def decorate_body(self, houses, print_enum, use_tf, list_writer):
         # snapshot 的 JSON 欄是整包字串，展平成 DB 路徑 KeyTextTransform 的同名 key
@@ -142,7 +160,8 @@ class RawExport(Export):
         window = snapshot_source.SnapshotWindow(
             from_date, to_date, vendor='591',
             vendor_id=vendor.id if vendor else None,
-            columns=self.snapshot_columns)
+            columns=self.snapshot_columns, schema=self.schema, ledger=self.ledger)
+        self.window = window
         print('---- snapshot 路徑：{} 天分區、{} 戶（列序＝物件編號遞減）----'.format(
             len(window.days), len(window)))
         return Paginator(window, self.page_size)
