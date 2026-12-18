@@ -69,7 +69,6 @@ def new_fields(enums):
         Field('decoration_level', '裝潢程度', source='x_decoration_level',
               enum=enums.DecorationLevel),
         Field('floor_ping_building', '建物面積', source='x_floor_ping_building'),
-        Field('contact_verified', '刊登者已驗證？', source='x_contact_verified'),
         Field('tax_deductible', '可報稅？', source='x_tax_deductible'),
         Field('household_registration_ok', '可入籍？', source='x_household_registration_ok'),
         Field('accepts_rent_subsidy', '接受租金補貼？', source='x_accepts_rent_subsidy'),
@@ -83,7 +82,7 @@ EXTRA_KEYS = (
     'vendor_posted_at', 'electricity_fee_type', 'electricity_fee_per_kwh',
     'water_fee_type', 'charges_agent_fee', 'agent_fee_months', 'min_lease_months',
     'tenant_requirements', 'legal_use', 'decoration_level', 'floor_ping_building',
-    'contact_verified', 'tax_deductible', 'household_registration_ok',
+    'tax_deductible', 'household_registration_ok',
     'accepts_rent_subsidy', 'is_social_housing', 'tags', 'n_imgs',
 )
 

@@ -32,8 +32,7 @@ def test_a_dict_which_says_nothing_gives_no_guess():
     for field in [
             'tags', 'tax_deductible', 'vendor_posted_at', 'charges_agent_fee',
             'agent_fee_months', 'electricity_fee_per_kwh', 'min_lease_months',
-            'tenant_requirements', 'floor_ping_building', 'contact_verified',
-            'n_imgs']:
+            'tenant_requirements', 'floor_ping_building', 'n_imgs']:
         assert ret[field] is None
 
 
@@ -189,13 +188,7 @@ def test_read_the_day_591_says_it_was_posted(info, crawled_at, posted):
     assert derive(crawled_at, publish_info=info)['vendor_posted_at'] == posted
 
 
-def test_read_whether_the_contact_is_verified():
-    assert derive(certificate_status='2')['contact_verified'] is True
-    assert derive(certificate_status='0')['contact_verified'] is False
-    assert derive(certificate_status='1')['contact_verified'] is None
-
-
-# -- the two raw fields added for the above. The frozen fixtures were pruned
+# -- the raw field added for the above. The frozen fixtures were pruned
 # before these selectors existed, so the block is written by hand in the shape
 # 591 serves (2026-12).
 
@@ -203,9 +196,7 @@ PUBLISH_BLOCK = (
     '<html><body><div class="contact-tip"><div class="publish-info">'
     '<span class="new icon"></span><span>此房屋在11月18日發佈</span>'
     '<span> (4小時內更新)</span></div></div>'
-    '<script>window.__NUXT__=(function(a,b,c){return {linkInfo:{name:b,'
-    'role:c,certificateStatus:a,certificateTxt:b,line:b}}}("2","王小明",1))'
-    '</script></body></html>'
+    '</body></html>'
 )
 
 
@@ -230,17 +221,10 @@ def test_raw_parser_keeps_the_publish_info_as_served():
     }
 
 
-def test_raw_parser_reads_the_certificate_status():
-    assert parser.get_certificate(response_of(PUBLISH_BLOCK)) == {
-        'certificate_status': '2'
-    }
-
-
-def test_raw_parser_leaves_both_out_when_the_page_has_none():
+def test_raw_parser_leaves_it_out_when_the_page_has_none():
     response = response_of('<html><body><p>nothing</p></body></html>')
 
     assert parser.get_publish_info(response) == {}
-    assert parser.get_certificate(response) == {}
 
 
 def test_the_spider_yields_the_derived_fields(spider, detail_response):

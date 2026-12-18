@@ -89,8 +89,7 @@ def get_detail_raw_attrs(response):
         **get_misc_info(response),
         **get_contact(response),
         **get_album(response),
-        **get_publish_info(response),
-        **get_certificate(response)
+        **get_publish_info(response)
     }
 
 def get_publish_info(response):
@@ -108,28 +107,6 @@ def get_publish_info(response):
         if text.strip()
     ]
     return {'publish_info': info} if info else {}
-
-def get_certificate(response):
-    '''
-    Whether 591 has verified the one who posted the house, which is only in
-    the nuxt init script:
-        linkInfo: {..., roleName: kk, roleTxt: kl, certificateStatus: a, ...}
-    '2' for a verified agency and '0' for none are the values seen so far,
-    kept as served. Key absent when the script does not carry it.
-    '''
-    for script in response.css('script::text').getall():
-        if 'certificateStatus' not in script:
-            continue
-
-        found = SimpleNuxtInitParser(script).get_component_arg_list(
-            ['certificateStatus']
-        )
-        for item in found or []:
-            status = item.get('certificateStatus')
-            if status is not None and re.fullmatch(r'\d+', str(status)):
-                return {'certificate_status': str(status)}
-
-    return {}
 
 def get_album(response):
     '''

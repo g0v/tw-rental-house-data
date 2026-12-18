@@ -282,18 +282,6 @@ def get_tag_fields(detail_dict):
     }
 
 
-def get_contact_verified(detail_dict):
-    '''
-    certificateStatus of the nuxt init script: '2' where 591 shows a verified
-    agency, '0' where it shows none. Anything else is left undecided.
-    '''
-    status = detail_dict.get('certificate_status')
-    if status is None:
-        return None
-
-    return {'2': True, '0': False}.get(str(status))
-
-
 def get_photo_count(detail_dict):
     '''
     How many photos the house has. Only a dict of 2.6.0 or later knows: the
@@ -378,6 +366,5 @@ def derive_detail_fields(detail_dict, crawled_at=None):
         'legal_use': get_legal_use(detail_dict),
         'decoration_level': get_decoration_level(detail_dict),
         'floor_ping_building': get_building_ping(detail_dict),
-        'contact_verified': get_contact_verified(detail_dict),
         'n_imgs': get_photo_count(detail_dict),
     }

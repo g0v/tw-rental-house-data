@@ -54,7 +54,6 @@ def write_snapshot(base, date_str, rows):
 EXTRA = {
     'tags': ['可報稅', '租金補貼'],
     'publish_info': ['此房屋在11月28日發佈'],
-    'certificate_status': '2',
     'images': ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'], 'photo_count': 12,
     'service': {'最短租期': '一年', '身份要求': '學生、上班族'},
     'misc': {'電費': ['一度5.5元'], '水費': ['臺水繳費'], '服務費': ['半個月租金'],
@@ -141,7 +140,6 @@ class DeriveExtraTests(unittest.TestCase):
         self.assertEqual(got['legal_use'], 15)
         self.assertEqual(got['decoration_level'], 2)
         self.assertEqual(got['floor_ping_building'], 13.6)
-        self.assertIs(got['contact_verified'], True)
         self.assertIs(got['tax_deductible'], True)
         self.assertIs(got['is_social_housing'], False)
         self.assertEqual(got['tags'], '可報稅|租金補貼')
@@ -193,7 +191,7 @@ class ExportTests(unittest.TestCase):
         _t10, head10, rows10 = self.export('1.0', ledger)
 
         self.assertEqual(head10[:len(head3)], head3)
-        self.assertEqual(len(head10), len(head3) + 22)
+        self.assertEqual(len(head10), len(head3) + 21)
         self.assertEqual(len(set(head10)), len(head10))
         deprecated = {'附近有_學校？', '附近的公車站數', '提供家具_桌子？', '提供家具_椅子？'}
         for old, new in zip(rows3, rows10):
@@ -226,7 +224,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(a['最短租期（月）'], '12')
         self.assertEqual(a['身份要求'], '學生|上班族')
         self.assertEqual(a['法定用途'], '15')
-        self.assertEqual(a['刊登者已驗證？'], 'T')
+        self.assertNotIn('刊登者已驗證？', a)
         self.assertEqual(a['社會住宅？'], 'F')
         self.assertNotIn('提供家具_桌椅？', a)
         self.assertEqual(a['平台標籤'], '可報稅|租金補貼')
