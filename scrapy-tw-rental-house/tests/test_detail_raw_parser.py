@@ -163,6 +163,35 @@ def test_read_the_contact(fixture):
     assert house['author_phone'].startswith('0900-000-')
 
 
+def test_read_the_phone_of_the_december_2026_button():
+    # 591 reworked the phone button around 2026-12-15, and the parser read no
+    # phone for four nights, which leaves contact / author / agent_org empty
+    response = HtmlResponse(
+        url='https://rent.591.com.tw/1',
+        encoding='utf-8',
+        body='''
+        <section class="contact-card"><section class="contact">
+          <div class="contact-info"><p class="base-info">
+            <span class="name">仲介: 王先生</span></p>
+            <div class="company-info">
+              <span class="econ-name">經紀業: 測試不動產</span></div></div>
+        </section><div class="button-group">
+          <a class="contact-action" title="撥打電話"><div class="button-item phone-button">
+            <div class="main-text"><i class="ic-house"></i><span>0900-000-001</span></div></div></a>
+          <div class="contact-action-lg"><div class="button-item phone-button">
+            <div class="main-text"><i class="ic-house"></i><span>0900-000-001</span></div>
+          </div><span></span></div>
+          <div class="broker-phone"><i class="ic-house"></i><span>固話</span></div>
+        </div></section>'''
+    )
+
+    contact = parser.get_contact(response)
+
+    assert contact['author_name'] == '仲介: 王先生'
+    assert contact['agent_org'] == '經紀業: 測試不動產'
+    assert contact['author_phone'] == '0900-000-001'
+
+
 def test_read_the_agency_only_when_there_is_one():
     assert parse(WHOLE_FLOOR)['agent_org'] == '經紀業: 範例不動產有限公司'
     # 591 shows no 經紀業 row for a house the owner rents out
