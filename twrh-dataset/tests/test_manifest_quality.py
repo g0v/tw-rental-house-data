@@ -2,9 +2,11 @@
 checks.json、monthreport 的月窗疊加、manifest／qualitycheck 指令。'''
 import json
 import os
+import sys
 import tempfile
 import unittest
 from datetime import date, datetime
+from unittest import mock
 
 from tests.helpers import (TEST_DATE, TempEnvTestCase, check_command, pack, run_command,
                            snapshot_row, write_shard, write_stubs)
@@ -110,6 +112,89 @@ class QualityEngineTests(unittest.TestCase):
         spec = quality.load_assertions()
         self.assertTrue(spec['checks'])
         self.assertTrue(all({'id', 'stage', 'metric'} <= set(c) for c in spec['checks']))
+
+
+class QualityWatchTests(unittest.TestCase):
+    '''巡檢與綠燈靜音：連續紅燈天數、週摘要材料、issue 內文、qualitycheck 的 Slack 時機。'''
+
+    write_manifest = QualityEngineTests.write_manifest
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix='twrh-manifests-')
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.assertions = os.path.join(self.dir, 'assertions.yaml')
+        write_spec(self.assertions, [
+            {'id': 'c.fill', 'stage': 'detail', 'metric': 'fill_rate.contact', 'min': 0.5},
+            {'id': 'c.seeds', 'stage': 'detail', 'metric': 'queue.seeds', 'min': 1},
+        ])
+        # 9/11 綠、9/12–9/15 contact 連紅四天、9/15 另有 seeds 當天才紅
+        for day, fill, seeds in (('2026-09-11', 0.98, 5), ('2026-09-12', 0.0, 5), ('2026-09-13', 0.0, 5),
+                                 ('2026-09-14', 0.0, 5), ('2026-09-15', 0.0, 0)):
+            self.write_manifest(day, fill_rate={'contact': fill}, queue={'seeds': seeds},
+                                counts={'n_crawled': 100, 'n_new_item': 3})
+
+    def test_red_streaks_count_consecutive_days(self):
+        from crawlerrequest import quality
+        streaks = quality.red_streaks('2026-09-15', self.assertions, self.dir)
+        self.assertEqual(streaks, {'c.fill': 4, 'c.seeds': 1})
+        self.assertEqual(quality.red_streaks('2026-09-11', self.assertions, self.dir), {})
+
+    def test_streak_stops_at_a_day_without_manifests(self):
+        from crawlerrequest import quality
+        import shutil
+        shutil.rmtree(os.path.join(self.dir, '2026-09-13'))
+        self.assertEqual(quality.red_streaks('2026-09-15', self.assertions, self.dir)['c.fill'], 2)
+
+    def test_week_overview_lists_red_days_and_gaps(self):
+        from crawlerrequest import quality
+        week = quality.week_overview('2026-09-15', self.assertions, self.dir)
+        self.assertEqual([d for d, _f, _c in week][0], '2026-09-09')
+        by_day = {d: f for d, f, _c in week}
+        self.assertIsNone(by_day['2026-09-10'])            # 沒有 manifest 的日子
+        self.assertEqual(by_day['2026-09-11'], [])
+        self.assertEqual(by_day['2026-09-15'], ['c.fill', 'c.seeds'])
+
+    def test_watch_body(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
+        import quality_watch
+        failures, _adv, _streaks, body = quality_watch.build('2026-09-15', self.assertions, self.dir)
+        self.assertEqual(len(failures), 2)
+        self.assertIn('| `c.fill` | 第 4 天 |', body)
+        self.assertNotIn(quality_watch.GREEN_MARK, body)
+        failures, _adv, _streaks, body = quality_watch.build('2026-09-11', self.assertions, self.dir)
+        self.assertEqual(failures, [])
+        self.assertIn(quality_watch.GREEN_MARK, body)
+
+    def run_qualitycheck(self, date_str, *argv):
+        with mock.patch.dict(os.environ, {'TWRH_MANIFEST_DIR': self.dir}), \
+                mock.patch('twrhctl.commands.qualitycheck.send_slack') as slack, \
+                mock.patch('twrhctl.commands.qualitycheck.sentry_sdk'):
+            os.environ.pop('TWRH_QUALITY_GREEN_SLACK', None)
+            code = run_command('qualitycheck', '--date', date_str, '--assertions', self.assertions, *argv)[0]
+        return code, slack
+
+    def test_green_is_quiet_except_monday_summary(self):
+        code, slack = self.run_qualitycheck('2026-09-11')          # 週五、綠
+        self.assertEqual(code, 0)
+        slack.assert_not_called()
+        code, slack = self.run_qualitycheck('2026-09-11', '--green-slack', 'daily')
+        slack.assert_called_once()
+        self.write_manifest('2026-09-21', fill_rate={'contact': 0.98}, queue={'seeds': 5},
+                            counts={'n_crawled': 100})
+        code, slack = self.run_qualitycheck('2026-09-21')          # 週一、綠 → 週摘要
+        self.assertEqual(code, 0)
+        slack.assert_called_once()
+        self.assertIn('週摘要', slack.call_args.kwargs['title'])
+        self.assertIn('2026-09-15', slack.call_args.args[0])       # 那一週的紅燈日
+        code, slack = self.run_qualitycheck('2026-09-21', '--green-slack', 'never')
+        slack.assert_not_called()
+
+    def test_red_always_alerts(self):
+        code, slack = self.run_qualitycheck('2026-09-15')
+        self.assertEqual(code, 1)
+        slack.assert_called_once()
+        self.assertTrue(slack.call_args.kwargs['is_error'])
 
 
 class ManifestChecksTests(unittest.TestCase):
