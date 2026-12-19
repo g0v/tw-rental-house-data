@@ -24,6 +24,7 @@ permissions:
   id-token: write   # OIDC
   contents: read
   issues: write
+  actions: read     # 分診對照 crawler-deploy 的部署時間（gh run list）
 
 concurrency:
   group: quality-watch
@@ -116,6 +117,8 @@ jobs:
         run: echo "enabled=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.gate.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0   # 分診要看提交歷史（修正何時進 master）；淺層 clone 只有 1 個 commit
       - uses: actions/setup-python@v5
         if: steps.gate.outputs.enabled == 'true'
         with:
@@ -155,7 +158,7 @@ jobs:
           claude_args: |
             --max-turns 40
             --permission-mode default
-            --allowedTools "Read,Grep,Glob,Bash(python twrh-dataset/devop/runcheck.py:*),Bash(python twrh-dataset/tools/quality_watch.py:*),Bash(python twrh-dataset/tools/quality_offline.py:*),Bash(aws s3 ls:*),Bash(aws s3 cp:*),Bash(aws s3 sync:*),Bash(aws logs filter-log-events:*),Bash(aws logs get-log-events:*),Bash(aws logs describe-log-streams:*),Bash(aws ecs list-tasks:*),Bash(aws ecs describe-tasks:*),Bash(gh issue comment:*),Bash(git log:*),Write"
+            --allowedTools "Read,Grep,Glob,Bash(python twrh-dataset/devop/runcheck.py:*),Bash(python twrh-dataset/tools/quality_watch.py:*),Bash(python twrh-dataset/tools/quality_offline.py:*),Bash(aws s3 ls:*),Bash(aws s3 cp:*),Bash(aws s3 sync:*),Bash(aws logs filter-log-events:*),Bash(aws logs get-log-events:*),Bash(aws logs describe-log-streams:*),Bash(aws ecs list-tasks:*),Bash(aws ecs describe-tasks:*),Bash(gh issue comment:*),Bash(git log:*),Bash(git show:*),Bash(gh run list:*),Write"
       - name: Triage skipped
         if: steps.gate.outputs.enabled != 'true'
         run: echo "沒有 CLAUDE_CODE_OAUTH_TOKEN，略過自動分診（issue 已開）。" >> "$GITHUB_STEP_SUMMARY"

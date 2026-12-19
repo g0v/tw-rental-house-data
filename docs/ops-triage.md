@@ -41,6 +41,8 @@
      從 `manifests/<日>/detail.json` 與前幾天的同一欄比，找出第一個掉的日子；填充率在一天內
      從正常直接掉到接近 0、其他欄不動，幾乎可以確定是版面改動而不是資料變化。
      對照 `git log -- scrapy-tw-rental-house/` 與 `crawler-deploy` 的部署時間，排除「是我們自己改壞的」。
+     部署時間用 `gh run list --workflow crawler-deploy.yml` 查；若修正已合併且已部署，紅燈只是 manifest
+     還停在修正前（重放不會重算 manifest），結論要寫明「已修、等下一次日跑轉綠」，不要再列成待查。
    - `detail.dist.*`（分佈漂移）、`list.capture.ratio`：先看樣本數與是否連假（週末與連假刊登量偏低），
      再看是否與某次部署同日。
    - `deals.*`：成交列表的版式或頁距變了，看 `[deal]` 進度行。
