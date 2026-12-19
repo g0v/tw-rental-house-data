@@ -72,7 +72,7 @@ poetry run python -m twrhctl artifactpack --tree list|parsed|deals   # scratch s
 poetry run python -m twrhctl snapshotfold [--date] [--only final|provisional]  # 昨日 final＝fold(前日 snapshot, 昨日分區)（snapshotfinal stage，seed 前）、今日 provisional＝fold(昨日 final, 今日分區) → snapshot/<vendor>/<date>.parquet（一天一檔，final 覆寫 provisional）；前兩日都缺＝往回找最近一份逐日重放；--reupload
 poetry run python -m twrhctl latestfold [--date] [--bootstrap --from D1 --to D2]  # S3c：總表(昨日)＝fold(總表(前日), 昨日 final) → latest/<vendor>/daily/<date>.parquet；每月 1 日另存 monthly/；兩邊依 id 排序串流合併，記憶體不隨總表列數長
 poetry run python -m twrhctl manifest            # manifests/<date>/{list,detail,deals,snapshot}.json（由分區檔算，source: partitions）
-poetry run python -m twrhctl qualitycheck        # quality/assertions.yaml × manifest 斷言，單一 Slack 通道（錯誤也進 Sentry）
+poetry run python -m twrhctl qualitycheck        # quality/assertions.yaml × manifest 斷言；紅燈必發 Slack＋Sentry，綠燈只在週一發週摘要（--green-slack weekly|daily|never）
 poetry run python -m twrhctl localprune [--dry-run]  # EFS 清理（prune stage）：早於 7 天且 S3 同 key 同大小才刪；snapshot 留上月 1 日起（export 只讀本地）；不碰 queue
 poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.0|0.3（預設 1.0，TWRH_EXPORT_SCHEMA=0.3 是停損開關）、--no-upload
 poetry run python -m twrhctl monthreport         # 月報 quality gate：疊 manifest 出月窗（0=綠、2=紅）
@@ -80,6 +80,7 @@ poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh �
 
 # 離線／重放工具
 poetry run python tools/quality_offline.py --date …    # 跑斷言引擎（sync 回 manifests/ 即可）
+poetry run python tools/quality_watch.py --date … --manifest-dir …   # 巡檢版：加每條硬失敗連續紅第幾天、產 issue 內文（quality-watch workflow 用）
 poetry run python tools/rerun_from_raws.py --from … --to … [--parquet-dir artifacts]  # 從 raw 日包重放 detail parser；給 --parquet-dir 產 parsed 分區檔（rerun-<ts>），否則 dry-run
 poetry run python tools/compare_parsed.py A B                 # 兩組 parsed parquet 逐欄比：pipeline 分區 vs rerun 重放、或新舊 parser 版本 diff
 ./tools/sync-dev-data.sh                               # 成員用：拉 manifests/＋近 N 天 raw 日包＋list/、parsed/ 分區（需 bucket 讀權限）
@@ -373,3 +374,7 @@ Set it manually (or use `flow.py run --date`) when re-running part of a pipeline
   on pushes/PRs touching that package. Live probes stay out of public CI by design.
 - `.github/workflows/dataset-tests.yml` runs the `twrh-dataset` unittest suites (`tests/`, `twrhctl/tests/`;
   no DB) on pushes/PRs touching `twrh-dataset/`.
+- `.github/workflows/quality-watch.yml`（穩態監控，`docs/ops-triage.md`）每天 08:10（台北）用唯讀 OIDC 角色
+  `twrh-ci-ops-readonly` 拉 S3 的 manifests、跑 `twrh-dataset/tools/quality_watch.py`；有硬失敗（含當日
+  manifest 不存在）就開／更新 `quality-red` issue（帶連續紅燈天數），並由 claude-code-action 照
+  `docs/ops-triage.md` 唯讀分診留言；替 issue 貼 `ops-triage` 標籤可手動觸發分診。
