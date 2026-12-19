@@ -146,3 +146,53 @@ def evaluate(date_str, assertions_path=None, base_dir=None):
                   defaults, base_dir)
         for check in spec.get('checks', [])
     ]
+
+
+def hard_failures(results):
+    return [r for r in results if not r.ok and not r.advisory]
+
+
+def red_streaks(date_str, assertions_path=None, base_dir=None, limit=30):
+    '''今日每條硬失敗已連續紅幾天（含今日）：往回逐日重算同一份斷言，遇到該條不紅即停。
+
+    給巡檢（tools/quality_watch.py）的 issue 用——2026-12 刊登者欄空了四天才被處理，
+    「第幾天」比「紅了」更難被略過。沒有 manifest 的日子（未跑／未同步）不算紅、streak 到此為止。
+    '''
+    from datetime import date, timedelta
+    today = hard_failures(evaluate(date_str, assertions_path, base_dir))
+    streaks = {r.check_id: 1 for r in today}
+    open_ids = set(streaks)
+    day = date.fromisoformat(date_str)
+    base = base_dir or manifests.manifest_dir()
+    for _ in range(limit - 1):
+        if not open_ids:
+            break
+        day -= timedelta(days=1)
+        prev = day.isoformat()
+        if not os.path.isdir(os.path.join(base, prev)):
+            break
+        failed = {r.check_id for r in hard_failures(
+            evaluate(prev, assertions_path, base_dir))}
+        open_ids &= failed
+        for check_id in open_ids:
+            streaks[check_id] += 1
+    return streaks
+
+
+def week_overview(date_str, assertions_path=None, base_dir=None, days=7):
+    '''近 days 天（含 date_str）逐日的硬失敗 id 與 detail 計數——週摘要的材料。
+    回 [(日期, [失敗 id] 或 None（當日無 manifest）, counts dict)]，舊到新。'''
+    from datetime import date, timedelta
+    end = date.fromisoformat(date_str)
+    base = base_dir or manifests.manifest_dir()
+    out = []
+    for back in range(days - 1, -1, -1):
+        day = (end - timedelta(days=back)).isoformat()
+        if not os.path.isdir(os.path.join(base, day)):
+            out.append((day, None, {}))
+            continue
+        failed = [r.check_id for r in hard_failures(
+            evaluate(day, assertions_path, base_dir))]
+        detail = manifests.load_manifest(day, 'detail', base_dir) or {}
+        out.append((day, failed, detail.get('counts', {})))
+    return out

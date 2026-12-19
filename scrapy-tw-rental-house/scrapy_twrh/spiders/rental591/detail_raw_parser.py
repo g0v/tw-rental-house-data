@@ -340,12 +340,18 @@ def get_misc_info(response):
 def get_contact(response):
     '''
     .contact-card .contact 聯絡人
-    .contact-card .phone
+    .contact-card .button-group .phone-button 電話
+
+    591 reworked the phone button around 2026-12-15, .phone > button became
+    .button-group > .phone-button. Without a phone the author is not updated
+    at all, so the old selector stays as a fallback for day packs before that.
     '''
     contact_card = response.css('.contact-card')
     author_name = css(contact_card, '.name', self_text=True)
     agent_org = css(contact_card, '.econ-name', self_text=True)
-    phone = css(contact_card, '.phone .contact-action-lg button span > span', self_text=True)
+    phone = css(contact_card, '.contact-action-lg .phone-button .main-text > span', self_text=True)
+    if not phone:
+        phone = css(contact_card, '.phone .contact-action-lg button span > span', self_text=True)
 
     if author_name:
         author_name = author_name[0]

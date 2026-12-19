@@ -76,6 +76,30 @@ const latestYear = allYearStats[0]!.year
           CSV 的消除重複版。
         </p>
       </aside>
+      <aside
+        id="excel"
+        class="mt-4 max-w-3xl scroll-mt-24 border-l-4 border-rule bg-terrazzo px-4 py-3 text-sm leading-relaxed"
+      >
+        <p>
+          <strong>用 Excel 開啟 CSV</strong>
+          檔案以 UTF-8 編碼釋出，用 Excel 直接開啟會是亂碼，請改用匯入。月份資料可以用
+          Excel 開；季度與年度資料的列數可能超過 Excel
+          單一工作表的上限（約 104 萬列），建議改用其他工具。
+        </p>
+        <details class="mt-2">
+          <summary class="cursor-pointer text-tile-deep underline"
+            >匯入步驟</summary
+          >
+          <ol class="mt-2 list-decimal pl-6">
+            <li>開一個空白活頁簿</li>
+            <li>「資料」→「從文字/CSV」，選擇檔案</li>
+            <li>把「檔案原點」改成「65001: Unicode (UTF-8)」，按「載入」</li>
+          </ol>
+          <p class="mt-2">
+            2016 以前的 Excel：「資料」→「從文字」，在匯入精靈第一步選同一個編碼。
+          </p>
+        </details>
+      </aside>
     </section>
 
     <!-- 二、如何引用 -->

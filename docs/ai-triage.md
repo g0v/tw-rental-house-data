@@ -100,6 +100,10 @@ routines 與 Slack 整合當補位；Agent SDK／Managed Agents 降為「將來�
 
 ### A1 — 告警自動開 issue + 自動分診（Phase 2 已就位，可接著做）
 
+> **2026-12-19 落地（做法與下列原案不同）**：不由雲上 task 打 `repository_dispatch`（要一把 PAT 放進 task），
+> 改由 GitHub Actions 的 `quality-watch` 每天用唯讀 OIDC 角色讀 S3 的 manifest、重跑斷言、開 issue 並分診——
+> 雲上不放任何 GitHub 憑證，日跑沒跑完也抓得到。現行做法見 `docs/ops-triage.md`。
+
 - `statscheck`／熔斷告警時，除了發 Slack，同時帶 payload 呼叫
   `POST /repos/g0v/tw-rental-house-data/dispatches`（fine-grained PAT，只給 contents:write）。
 - `repository_dispatch` 觸發 claude-code-action **automation mode**：

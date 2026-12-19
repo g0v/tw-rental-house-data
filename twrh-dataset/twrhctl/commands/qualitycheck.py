@@ -7,6 +7,11 @@
 `[stage] 斷言 id 觀測值 vs 門檻`，並附當日摘要。
 
 exit code：0＝綠（advisory 不算紅）、1＝有硬斷言失敗。
+
+Slack：紅燈每次都發；綠燈預設只在週一發一則週摘要（`--green-slack weekly`，
+env TWRH_QUALITY_GREEN_SLACK；`daily`＝舊行為每天發、`never`＝不發）。2026-12 刊登者欄
+連紅四天的訊息埋在每天的綠燈日報裡沒被看到——頻道裡平常沒有訊息，紅燈才顯眼。
+紅燈另由 GitHub Actions 的 quality-watch 開 issue（docs/ops-triage.md）。
 go.sh 對本指令不中止 pipeline（與 statscheck 慣例一致——資料已入庫，
 出不出貨是月度 gate 的事）；queue 對帳的硬中止在 queuefinalize。
 '''
@@ -21,6 +26,9 @@ from crawlerrequest import manifest_files as manifests   # load_manifest 同一�
 from twrhctl.notify import send_slack
 
 
+GREEN_MODES = ('weekly', 'daily', 'never')
+
+
 class Command(BaseCommand):
     help = 'Assert quality/assertions.yaml against the day\'s manifests'
 
@@ -29,6 +37,30 @@ class Command(BaseCommand):
         parser.add_argument('--assertions', help='assertions.yaml 路徑覆寫')
         parser.add_argument(
             '--no-slack', action='store_true', help='只印結果，不發 Slack')
+        parser.add_argument(
+            '--green-slack', choices=GREEN_MODES,
+            help='綠燈時的 Slack：weekly（預設，週一發週摘要）／daily／never')
+
+    def weekly_summary(self, date_str, assertions):
+        '''週摘要（週一綠燈時發）：近 7 天哪幾天紅、紅在哪幾條，加一週的量。'''
+        week = quality.week_overview(date_str, assertions)
+        red = [(day, failed) for day, failed, _c in week if failed]
+        missing = [day for day, failed, _c in week if failed is None]
+        lines = ['• 區間: `{}` – `{}`'.format(week[0][0], week[-1][0])]
+        if red:
+            lines.append('• 紅燈 `{}` 天'.format(len(red)))
+            lines += ['    – `{}`: {}'.format(day, ', '.join(failed)) for day, failed in red]
+        else:
+            lines.append('• 紅燈 `0` 天')
+        if missing:
+            lines.append('• ⚠️ 沒有 manifest: `{}`'.format(', '.join(missing)))
+        for label, key in (('總爬取數', 'n_crawled'), ('新增', 'n_new_item'),
+                           ('已關閉', 'n_closed'), ('已成交', 'n_dealt')):
+            values = [c[key] for _d, _f, c in week if isinstance(c.get(key), (int, float))]
+            if values:
+                lines.append('• {}: 合計 `{}`（日 `{}`–`{}`）'.format(
+                    label, sum(values), min(values), max(values)))
+        return '\n'.join(lines)
 
     def summary(self, date_str):
         '''當日摘要（綠燈訊息用；取代 statscheck 的 ✅ 日報）。'''
@@ -127,6 +159,16 @@ class Command(BaseCommand):
                 '• ' + r.line() for r in advisories)
         print('{}: all assertions green ({} advisory)'.format(
             date_str, len(advisories)))
-        if not options['no_slack']:
+        mode = options.get('green_slack') or os.environ.get(
+            'TWRH_QUALITY_GREEN_SLACK') or 'weekly'
+        if mode not in GREEN_MODES:
+            mode = 'weekly'
+        if options['no_slack'] or mode == 'never':
+            return
+        if mode == 'daily':
             send_slack(body, is_error=False,
                        title='📊 租屋爬蟲品質 - {}'.format(date_str))
+        elif date.fromisoformat(date_str).weekday() == 0:
+            weekly = self.weekly_summary(date_str, options['assertions'])
+            send_slack(weekly + '\n*今日*\n' + body, is_error=False,
+                       title='📊 租屋爬蟲週摘要 - {}'.format(date_str))
