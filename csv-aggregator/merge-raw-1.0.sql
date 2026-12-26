@@ -5,6 +5,9 @@
 SET format_csv_null_representation = '-';
 -- 可重現：單執行緒，「常見值」（anyHeavy）不隨讀檔切塊而變
 SET max_threads = 1;
+-- 年度包（十二個月）的排序與分組放不進 publisher task 的 4 GB：超過 1 GB 就溢寫到磁碟
+SET max_bytes_before_external_sort = 1000000000;
+SET max_bytes_before_external_group_by = 1000000000;
 -- 輸出欄沿用來源欄名（「月租金」＝群組內常見值）：運算式裡的名字一律指來源欄，不指別名
 SET prefer_column_name_to_alias = 1;
 -- 新欄位不靠取樣推型別：稀疏欄（每度電價 2%）與跨月才出現值的欄（刊登時間、照片數）
@@ -12,7 +15,9 @@ SET prefer_column_name_to_alias = 1;
 SET schema_inference_hints = '"刊登平台刊登時間" Nullable(String), "首見月租金" Nullable(Int64), "價格變動次數" Nullable(Int64), "在架天數" Nullable(Int64), "重複物件群組編碼" Nullable(String), "照片數" Nullable(Int64), "電費計價方式" Nullable(Int64), "每度電價" Nullable(Float64), "水費計價方式" Nullable(Int64), "收取服務費？" Nullable(String), "仲介服務費（月數）" Nullable(Float64), "最短租期（月）" Nullable(Float64), "身份要求" Nullable(String), "法定用途" Nullable(Int64), "裝潢程度" Nullable(Int64), "建物面積" Nullable(Float64), "可報稅？" Nullable(String), "可入籍？" Nullable(String), "接受租金補貼？" Nullable(String), "社會住宅？" Nullable(String), "平台標籤" Nullable(String), "物件網址" Nullable(String), "仲介資訊" Nullable(String), "刊登者編碼" Nullable(String)';
 
 select * from file('raw/*.csv', CSVWithNames)
-order by "物件編號" asc, "物件最後更新時間" desc
+-- 同一戶兩個月的更新時間相同時（之後只變了交易狀態，例如隔月下架）取較晚的月份：
+-- 檔名 YYYYMM-raw.csv 的字典序就是月份先後。沒有這個排序鍵，取到哪個月不一定。
+order by "物件編號" asc, "物件最後更新時間" desc, _file desc
 limit 1 by "物件編號"
 into outfile 'result/raw.csv'
 format CSVWithNames;

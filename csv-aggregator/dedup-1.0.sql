@@ -8,6 +8,9 @@
 SET format_csv_null_representation = '-';
 -- 可重現：單執行緒，「常見值」（anyHeavy）不隨讀檔切塊而變
 SET max_threads = 1;
+-- 年度包（十二個月）的排序與分組放不進 publisher task 的 4 GB：超過 1 GB 就溢寫到磁碟
+SET max_bytes_before_external_sort = 1000000000;
+SET max_bytes_before_external_group_by = 1000000000;
 -- 輸出欄沿用來源欄名（「月租金」＝群組內常見值）：運算式裡的名字一律指來源欄，不指別名
 SET prefer_column_name_to_alias = 1;
 -- 新欄位不靠取樣推型別：稀疏欄（每度電價 2%）與跨月才出現值的欄（刊登時間、照片數）

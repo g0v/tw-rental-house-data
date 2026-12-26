@@ -1,10 +1,13 @@
 #!/bin/bash
 # 月度出貨（docs/export-automation-plan 目標流程；P2–P4）。
 # 觸發永遠人工（本機一行）；流程自動、紅綠分岔：
-#   1 聚合   dedup-single（季末加 merge-and-dedup、年末再跑年度）
+#   1 聚合   dedup-single；季末月份加季包、12 月再加年度包（merge-and-dedup）
 #   2 驗證   check.sh ＋ monthreport（quality gate：紅=exit 2）
 #   3 上傳   aws --profile twrh s3 cp → s3://twrh/<year>/（上傳後驗 size）
 #   4 UI 列  tools/publish_ui_stats.py 寫 ui-next stats json
+# 季包／年度包（2026-12-26 起自動）：該期間每個月的月包都要有（本機沒有就抓「已發布的那一份」，
+#   不重新匯出）而且同一版資料集，才合併、上傳、寫 UI 列；月份不齊或版本不一致就跳過並在通知裡說明，
+#   不擋月包出貨——那種期間照舊人工處理。上傳不覆寫：公開 bucket 已有同名檔且大小不同就停。
 #   5 出貨   commit＋直 push master（紅綠皆同——2026-08-31 拍板：紅月的 --resume
 #            本身就是人工確認，不再走 PR）；紅→首跑不 push，人工寫敘事後
 #            `--resume --quality-issue <id>` 續跑 3–5 帶標記出貨
@@ -81,11 +84,55 @@ notify() {  # notify <emoji+text>（webhook 缺就跳過；雙態都發）
   NOTIFY_TEXT="$1" poetry run python -m twrhctl notify || echo '(slack notify skipped)'
 }
 
+# --- 季包／年度包：這個月要不要出、涵蓋哪些月份 ---
+PERIODS=()            # 2026Q4、2026
+if [[ "$MONTH" =~ ^(03|06|09|12)$ ]]; then PERIODS+=("${YEAR}Q$(( (10#$MONTH - 1) / 3 + 1 ))"); fi
+[ "$MONTH" = 12 ] && PERIODS+=("$YEAR")
+PERIOD_NOTES=""       # 跳過的原因，出貨通知帶出去
+period_months() {     # period_months 2026Q4 → 10 11 12；period_months 2026 → 01..12
+  if [[ "$1" == *Q* ]]; then local q=${1##*Q}; seq -f %02g $(( (q-1)*3 + 1 )) $(( q*3 )); else seq -f %02g 1 12; fi
+}
+period_zip() { echo "$DATAS/[$1][CSV][$2] TW-Rental-Data.zip"; }   # period_zip 2026Q4 Raw
+fetch_published() {   # 本機沒有的月包：抓公開 bucket 上已發布的那一份（唯讀；沒發布過就沒有）
+  "${AWS[@]}" s3 cp "s3://$S3_BUCKET/$YEAR/$(basename "$1")" "$1" --only-show-errors 2>/dev/null || rm -f "$1"
+}
+period_pack() {       # period_pack 2026Q4：成功＝$DATAS 下多兩個 zip；跳過回 0 並記原因；真的壞掉回 1
+  local name=$1 dir mz rc missing=""
+  dir=$(mktemp -d)
+  for m in $(period_months "$name"); do
+    mz="$DATAS/[$YEAR$m][CSV][Raw] TW-Rental-Data.zip"
+    [ -f "$mz" ] || fetch_published "$mz"
+    if [ -f "$mz" ]; then cp "$mz" "$dir/"; else missing="$missing $m"; fi
+  done
+  if [ -n "$missing" ]; then
+    PERIOD_NOTES="$PERIOD_NOTES
+$name 未出：缺月包$missing"
+    echo "!!! $name 跳過：缺月包$missing"; rm -rf "$dir"; return 0
+  fi
+  "$AGG/merge-and-dedup.sh" "$dir" "$name"; rc=$?
+  rm -rf "$dir"
+  if [ $rc = 3 ]; then
+    PERIOD_NOTES="$PERIOD_NOTES
+$name 未出：各月包的資料集版本不一致"
+    echo "!!! $name 跳過：各月包的資料集版本不一致（見上方訊息）"; return 0
+  fi
+  [ $rc = 0 ] || return 1
+  mv "$AGG/[$name][CSV][Raw] TW-Rental-Data.zip" "$(period_zip "$name" Raw)" || return 1
+  mv "$AGG/[$name][CSV][Deduplicated] TW-Rental-Data.zip" "$(period_zip "$name" Deduplicated)" || return 1
+}
+
 echo "=== publish $YM (resume=$RESUME dry-run=$DRYRUN) ==="
 # 產物不在本機（例如雲上首跑後改在本機 --resume）→ 自 S3 state 目錄拉回
 for z in "$RAW_ZIP" "$DEDUP_ZIP"; do
   [ -f "$z" ] || state_pull "$YM/$(basename "$z")" "$z"
 done
+for name in "${PERIODS[@]}"; do
+  for kind in Raw Deduplicated; do
+    z=$(period_zip "$name" "$kind")
+    [ -f "$z" ] || state_pull "$YM/$(basename "$z")" "$z"
+  done
+done
+[ -f "$STATE_DIR/$YM.period-notes" ] || state_pull "$YM.period-notes" "$STATE_DIR/$YM.period-notes"
 [ -f "$RAW_ZIP" ] || { echo "!!! 找不到 $RAW_ZIP（export -p 跑了嗎？）"; exit 1; }
 
 # --- 1. 聚合（check.sh 先跑 raw：驗 counts ＋注入編碼表——dedup-single 需要
@@ -100,31 +147,19 @@ if ! step_done agg; then
   [ -f "$AGG/[${YM}][CSV][Deduplicated] TW-Rental-Data.zip" ] && \
     mv "$AGG/[${YM}][CSV][Deduplicated] TW-Rental-Data.zip" "$DEDUP_ZIP"
   [ -f "$DEDUP_ZIP" ] || { echo '!!! dedup 產物不見了'; exit 1; }
-  if [[ "$MONTH" =~ ^(03|06|09|12)$ ]]; then
-    Q=$(( (10#$MONTH - 1) / 3 + 1 ))
-    QDIR=$(mktemp -d)
-    ok=1
-    for m in $(seq $(( (Q-1)*3 + 1 )) $(( Q*3 ))); do
-      mz="$DATAS/[$YEAR$(printf %02d $m)][CSV][Raw] TW-Rental-Data.zip"
-      [ -f "$mz" ] && cp "$mz" "$QDIR/" || ok=0
-    done
-    if [ $ok = 1 ]; then
-      "$AGG/merge-and-dedup.sh" "$QDIR" "${YEAR}Q${Q}"; rc=$?
-      if [ $rc = 3 ]; then
-        # 該季月包新舊 schema 混在一起（1.0 上線那一季）：季包另以重出的月包人工製作，不擋月包出貨
-        echo "!!! 季度聚合跳過：該季月包 schema 版本不一致（見上方訊息）"
-      elif [ $rc != 0 ]; then
-        exit 1
-      fi
-      mv "$AGG/[${YEAR}Q${Q}]"*.zip "$DATAS/" 2>/dev/null || true
-    else
-      echo "!!! 季度聚合跳過：該季月 zip 不齊（缺月照紅色分支敘事處理）"
-    fi
-    rm -rf "$QDIR"
-  fi
+  for name in "${PERIODS[@]}"; do
+    period_pack "$name" || { echo "!!! $name 合併失敗"; exit 1; }
+  done
+  printf '%s' "$PERIOD_NOTES" > "$STATE_DIR/$YM.period-notes"
   # 聚合產物同步到 state 目錄：讓另一個環境能 --resume 續跑 3–5
   state_push "$RAW_ZIP" "$YM/$(basename "$RAW_ZIP")"
   state_push "$DEDUP_ZIP" "$YM/$(basename "$DEDUP_ZIP")"
+  for name in "${PERIODS[@]}"; do
+    for kind in Raw Deduplicated; do
+      z=$(period_zip "$name" "$kind"); state_push "$z" "$YM/$(basename "$z")"
+    done
+  done
+  state_push "$STATE_DIR/$YM.period-notes" "$YM.period-notes"
   mark_done agg
 fi
 
@@ -133,6 +168,12 @@ VERDICT=green
 if ! step_done verify; then
   echo '----- 2. verify -----'
   ( cd "$AGG" && ./check.sh "$OLDPWD/$DEDUP_ZIP" ) | tail -8
+  for name in "${PERIODS[@]}"; do
+    for kind in Raw Deduplicated; do
+      z=$(period_zip "$name" "$kind")
+      [ -f "$z" ] && ( cd "$AGG" && ./check.sh "$OLDPWD/$z" ) | tail -4
+    done
+  done
   mark_done verify
 fi
 poetry run python -m twrhctl monthreport --month "$YM" -o "$STATE_DIR" \
@@ -170,6 +211,26 @@ if ! step_done upload; then
       [ "$remote" = "$local_size" ] || { echo "!!! size 不符 $z"; exit 1; }
     fi
   done
+  # 季包／年度包：不覆寫——公開 bucket 已有同名檔時，大小相同＝先前已傳、略過；不同＝停下來給人看
+  for name in "${PERIODS[@]}"; do
+    for kind in Raw Deduplicated; do
+      z=$(period_zip "$name" "$kind")
+      [ -f "$z" ] || continue
+      key="$YEAR/$(basename "$z")"
+      local_size=$(stat -c%s "$z")
+      remote=$("${AWS[@]}" s3api head-object --bucket "$S3_BUCKET" --key "$key" \
+        --query ContentLength --output text 2>/dev/null || true)
+      if [ -n "$remote" ] && [ "$remote" != None ]; then
+        [ "$remote" = "$local_size" ] || { echo "!!! s3://$S3_BUCKET/$key 已存在且大小不同（$remote vs $local_size），不覆寫"; exit 1; }
+        echo "已在 s3://$S3_BUCKET/$key（大小相同），略過"; continue
+      fi
+      "${S3CP[@]}" "$z" "s3://$S3_BUCKET/$key" || exit 1
+      if [ "$DRYRUN" = 0 ]; then
+        remote=$("${AWS[@]}" s3api head-object --bucket "$S3_BUCKET" --key "$key" --query ContentLength --output text)
+        [ "$remote" = "$local_size" ] || { echo "!!! size 不符 $z"; exit 1; }
+      fi
+    done
+  done
   [ "$DRYRUN" = 0 ] && mark_done upload
 fi
 
@@ -204,6 +265,12 @@ if ! step_done ui; then
   [ -n "$QISSUE" ] && UI_ARGS+=(--quality-issue "$QISSUE")
   [ -n "$COMMENT" ] && UI_ARGS+=(--comment "$COMMENT")
   poetry run python tools/publish_ui_stats.py "${UI_ARGS[@]}" || exit 1
+  for name in "${PERIODS[@]}"; do
+    [ -f "$(period_zip "$name" Raw)" ] && [ -f "$(period_zip "$name" Deduplicated)" ] || continue
+    if [[ "$name" == *Q* ]]; then P_ARGS=(--period quarterly --time "${name##*Q}"); else P_ARGS=(--period annual --time 1); fi
+    poetry run python tools/publish_ui_stats.py --stats-dir "$REPO/ui-next/src/data/stats" --year "$YEAR" \
+      "${P_ARGS[@]}" --zip "$(period_zip "$name" Raw)" --zip "$(period_zip "$name" Deduplicated)" || exit 1
+  done
   [ "$DRYRUN" = 0 ] && mark_done ui
 fi
 
@@ -233,5 +300,5 @@ ICON=$([ "$VERDICT" = green ] && echo ✅ || echo ⚠️)
 LINKS="<https://rentalhouse.g0v.ddio.io/download/|下載頁>｜<https://twrh.s3.ap-northeast-3.amazonaws.com/$YEAR/|S3>"
 [ -n "$SHIP_SHA" ] && LINKS="<https://github.com/g0v/tw-rental-house-data/commit/$SHIP_SHA|commit ${SHIP_SHA:0:7}>｜$LINKS"
 [ "$DRYRUN" = 0 ] && notify "$ICON *${YM} 已出貨*（$VERDICT$([ -n "$QISSUE" ] && echo "，quality_issue: $QISSUE")）
-$LINKS"
+$LINKS$(cat "$STATE_DIR/$YM.period-notes" 2>/dev/null)"
 echo "=== publish $YM done ($VERDICT) ==="
