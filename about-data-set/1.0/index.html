@@ -1,0 +1,810 @@
+<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="google-site-verification" content="uCUr0xYNUdjv0NqVRBNBDlnRHqkbLOmc_E8uzfkNxtY"><title>關於資料集 1.0 版 | 開放台灣民間租屋資料</title><meta name="description" content="「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集，去除有著作權與隱私疑慮的資料後，以 CC0 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。"><link rel="canonical" href="https://rentalhouse.g0v.ddio.io/about-data-set/1.0/"><meta property="og:site_name" content="開放台灣民間租屋資料"><meta property="og:title" content="關於資料集 1.0 版"><meta property="og:description" content="「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集，去除有著作權與隱私疑慮的資料後，以 CC0 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。"><meta property="og:type" content="website"><meta property="og:url" content="https://rentalhouse.g0v.ddio.io/about-data-set/1.0/"><meta property="og:image" content="https://rentalhouse.g0v.ddio.io/imgs/og.png"><meta property="og:locale" content="zh_TW"><meta name="twitter:card" content="summary_large_image"><link rel="sitemap" href="/sitemap-index.xml"><link rel="alternate" type="application/rss+xml" title="開放台灣民間租屋資料" href="https://rentalhouse.g0v.ddio.io/rss.xml"><script>document.documentElement.classList.add('js')</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700;900&display=optional"><script data-goatcounter="https://twrh.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script><link rel="stylesheet" href="/_astro/Base.TeHRUU9D.css"></head><body class="flex min-h-screen flex-col"><header class="border-b-2 border-ink bg-paper"><div class="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-3"><a href="/" class="font-serif text-lg font-black tracking-wide text-ink">開放台灣民間租屋資料</a><nav class="flex flex-wrap gap-x-5 text-sm"><a href="/download" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">打包回家玩</a><a href="/about-data-set" class="py-1 hover:text-tile-deep hover:underline font-medium text-tile-deep underline decoration-tile decoration-2 underline-offset-4">關於資料集</a><a href="/data-quality" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">資料品質</a><a href="/blog" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">部落格</a></nav></div></header><main class="mx-auto w-full max-w-6xl px-4 pb-16"><div class="flex gap-10"><nav class="sticky top-8 hidden max-h-[calc(100vh-4rem)] w-60 shrink-0 self-start overflow-y-auto pt-10 xl:block" aria-label="目次"><h2 class="font-serif text-lg font-bold">目次</h2><ul class="mt-2 border-l border-rule text-sm leading-relaxed"><!--[--><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#版本資訊">版本資訊</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#欄位的生命週期">欄位的生命週期</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#11-預告">1.1 預告</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#資料內容與整理方式">資料內容與整理方式</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#住宅與重複物件過濾條件">住宅與重複物件過濾條件</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#住宅的過濾條件">住宅的過濾條件</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#重複物件的過濾條件">重複物件的過濾條件</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#季包與年度包的原始資料">季包與年度包的原始資料</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#共同資料欄位">共同資料欄位</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#沿用-03-的欄位">沿用 0.3 的欄位</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#10-新增欄位">1.0 新增欄位</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#停用欄位">停用欄位</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#_metajson">_meta.json</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#資料集的限制">資料集的限制</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#網頁上存在但不會匯出的資料">網頁上存在，但不會匯出的資料</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#可能無法抓到的資料">可能無法抓到的資料</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#已知的問題">已知的問題</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#編碼表">編碼表</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#交易狀態">交易狀態</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#刊登者類型">刊登者類型</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#建物類型">建物類型</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#物件類型">物件類型</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#押金類型">押金類型</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#性別限制">性別限制</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#電費計價方式">電費計價方式</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#水費計價方式">水費計價方式</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#裝潢程度">裝潢程度</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#法定用途">法定用途</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#各資料來源原始資料與資料集欄位對照表">各資料來源原始資料與資料集欄位對照表</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#591-租屋網">591 租屋網</a></li><!--]--></ul></nav><article class="min-w-0 max-w-3xl flex-auto"><h1 class="mt-8 font-serif text-4xl font-black tracking-wide">關於資料集</h1><p class="mt-2 text-sm text-ink-soft">資料集版本<a href="/about-data-set/0.0" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.0</a><a href="/about-data-set/0.1" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.1</a><a href="/about-data-set/0.2" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.2</a><a href="/about-data-set/0.3" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.3</a><a href="/about-data-set/1.0" class="ml-2 font-mono underline-offset-2 font-medium text-tile-deep underline">1.0</a><a class="ml-2 text-ink-soft hover:underline" href="/about-data-set">版本沿革</a></p><div class="mt-6"><div class="space-y-4 leading-relaxed"><p> 「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集， 去除有著作權與隱私疑慮的資料後，以 <a class="text-tile-deep underline" href="https://creativecommons.org/publicdomain/zero/1.0/deed.zh_TW" target="_blank" rel="noopener">CC0</a> 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。 </p><p> 本資料集的來源目前為<a class="text-tile-deep underline" href="https://rent.591.com.tw/" target="_blank" rel="noopener">591 租屋網</a>，後續也會持續擴充資料來源至各大租屋網與其他代管業者的公開資訊， 預計每月、每季、每年都會發佈一份該期間內曾經出現過的所有出租物件， 除了資料標準化外，不做額外的資料處理與刪減，希望盡量保持資料的原始狀態。 </p><p> 本資料集是以現狀提供，並在相關法律容許的最大範圍內，主張免除提供者所有的擔保責任， 包括但不限於合用性、正確性、權利瑕疵等，使用者並須為其後個案的使用情境自負其責，不得歸咎於提供者。 </p></div></div><div class="prose prose-neutral mt-8 max-w-none"><blockquote>
+<p>本版適用 <strong>2026 年 12 月起的資料</strong>，第一份 1.0 月包於 2027/01/01 發行。2026 年 11 月以前的資料請見 <a href="/about-data-set/0.3">0.3 版</a>。</p>
+</blockquote>
+<h2 id="版本資訊">版本資訊</h2>
+<ol>
+<li>版本： 1.0</li>
+<li>發行日期： 2027/01/01</li>
+<li>適用範圍：
+<ol>
+<li>2026 年 12 月月包、2026 年第四季季包起</li>
+<li><strong>2026 年度包維持 <a href="/about-data-set/0.3">0.3 版</a></strong>：年度包要十二個月同一套欄位，而新欄位的來源資料自 2026 年 9 月才有</li>
+<li>已發布的 2026 年 10、11 月月包仍是 0.3，不會改寫；第四季季包裡這兩個月是以 1.0 重新產出的，見<a href="#%E5%B7%B2%E7%9F%A5%E7%9A%84%E5%95%8F%E9%A1%8C">已知的問題</a></li>
+</ol>
+</li>
+<li>與 0.3 的差異：
+<ol>
+<li>0.3 的所有欄位<strong>名稱與順序不變</strong>，新欄位一律接在後面，照 0.3 欄位寫的程式不必修改</li>
+<li>新增 21 個欄位，狀態皆為「實驗中」，見<a href="#10-%E6%96%B0%E5%A2%9E%E6%AC%84%E4%BD%8D">1.0 新增欄位</a></li>
+<li>14 個欄位標為停用：欄位還在、值一律是 <code>-</code>，1.1 移除，見<a href="#%E5%81%9C%E7%94%A8%E6%AC%84%E4%BD%8D">停用欄位</a></li>
+<li>消除重複資料集改依「重複物件群組編碼」合併，見<a href="#%E9%87%8D%E8%A4%87%E7%89%A9%E4%BB%B6%E7%9A%84%E9%81%8E%E6%BF%BE%E6%A2%9D%E4%BB%B6">重複物件的過濾條件</a></li>
+<li>每個壓縮檔內多一個 <code>_meta.json</code>，見<a href="#_metajson">_meta.json</a></li>
+<li>檔案編碼仍是 UTF-8、不加 BOM</li>
+</ol>
+</li>
+</ol>
+<h3 id="欄位的生命週期">欄位的生命週期</h3>
+<p>1.0 起每個欄位都有狀態，寫在 <code>_meta.json</code> 的 <code>fields</code> 裡：</p>
+<table>
+<thead>
+<tr>
+<th>狀態</th>
+<th>意思</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>穩定 <code>stable</code></td>
+<td>名稱、意義、編碼不會變</td>
+</tr>
+<tr>
+<td>實驗中 <code>experimental</code></td>
+<td>可以用，但取值規則還可能調整；調整時會寫在本頁的已知問題</td>
+</tr>
+<tr>
+<td>停用 <code>deprecated</code></td>
+<td>欄位保留、值恆為 <code>-</code>，於 <code>remove_in</code> 所寫的版本移除</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-預告">1.1 預告</h2>
+<p>預計隨 2027 年 1 月月包（2027/02/01 發行）推出：</p>
+<ol>
+<li>新增資料來源「臉書租屋社團」，與 591 的刊登放在同一份檔案，以「租屋平台」欄區分。臉書貼文沒有的資訊（例如座標）會是 <code>-</code>，統計全表前請先依租屋平台分開</li>
+<li>新增欄位「貼文內編號」，接在現有欄位之後：一則貼文分租多間時，用來區分各間</li>
+<li>既有欄位的名稱、順序與意義不變；1.0 標為停用的 14 個欄位在 1.1 移除</li>
+<li>2026 年 12 月的臉書社團資料會先以 Preview 包釋出，欄位仍可能調整，不屬於 1.0</li>
+</ol>
+<h2 id="資料內容與整理方式">資料內容與整理方式</h2>
+<p>本資料集累積各租屋平台長時間的出租物件資料，整理成共同的欄位後定期發佈（每月、每季、每年），以 CC0 釋出。只收錄沒有隱私與著作權疑慮的事實資訊（樓層、租金、坪數、限制條件等），不含地址、標題、說明文字、照片內容與聯絡方式。</p>
+<p>每份資料有兩個版本：</p>
+<ol>
+<li><strong>原始資料</strong>（Raw）：期間內出現過的每一則刊登各一列</li>
+<li><strong>消除重複住宅</strong>（Deduplicated）：只留住宅，並把同一間房子的多則刊登合併成一列</li>
+</ol>
+<h2 id="住宅與重複物件過濾條件">住宅與重複物件過濾條件</h2>
+<h3 id="住宅的過濾條件">住宅的過濾條件</h3>
+<p>與 0.3 相同：</p>
+<ol>
+<li>建物為公寓、透天、電梯大樓</li>
+<li>物件類型為整層住家、獨立套房、分租套房、雅房</li>
+<li>建物樓高、所在樓層 &lt; 90</li>
+<li>坪數 &lt; 500</li>
+<li>每坪租金 &lt; 15000</li>
+</ol>
+<h3 id="重複物件的過濾條件">重複物件的過濾條件</h3>
+<p>「重複物件群組編碼」相同的刊登視為同一物件，合併成一列。編碼由下列欄位算出，全部相同才會得到同一個編碼：</p>
+<ol>
+<li>縣市、鄉鎮市區</li>
+<li>物件類型、建築類型</li>
+<li>所在樓層、建物樓高</li>
+<li>坪數（取到小數一位）</li>
+<li>格局編碼</li>
+<li>約略地點（取到小數四位，約十公尺）</li>
+</ol>
+<p>沒有約略地點或坪數的刊登不產生編碼，各自成一列。</p>
+<p>與 0.3 的差別：</p>
+<ol>
+<li>0.3 把月租金、押金、家具等幾乎所有欄位都當成合併條件，同一間房子只要兩位刊登者開的價不同就不會合併。1.0 <strong>不看月租金</strong>，所以同一期間 1.0 的列數會比 0.3 少。</li>
+<li>合併後的「月租金」是群組內最常見的價格，另外提供「最低月租金」「最高月租金」「刊登者數」。</li>
+<li>編碼的算法固定，同一則刊登在原始資料與消除重複資料裡的編碼相同，可以自行用原始資料重做合併。</li>
+</ol>
+<p>合併後各欄位的取值：</p>
+<table>
+<thead>
+<tr>
+<th>欄位</th>
+<th>取值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>重複物件數</td>
+<td>群組內的刊登數</td>
+</tr>
+<tr>
+<td>最大／最小物件編號、最大／最小物件首次發現時間</td>
+<td>群組內的最大、最小值</td>
+</tr>
+<tr>
+<td>物件最後更新時間、最後出租時間、最大出租所費天數</td>
+<td>群組內的最大值</td>
+</tr>
+<tr>
+<td>房屋曾出租過</td>
+<td>群組內任一則刊登成交即為已出租</td>
+</tr>
+<tr>
+<td>月租金</td>
+<td>群組內最常見的值</td>
+</tr>
+<tr>
+<td>最低月租金、最高月租金</td>
+<td>群組內的最小、最大值</td>
+</tr>
+<tr>
+<td>常見刊登者編碼、刊登者數</td>
+<td>最常見的刊登者，與相異刊登者的數目</td>
+</tr>
+<tr>
+<td>最早刊登平台刊登時間</td>
+<td>群組內最早的刊登日</td>
+</tr>
+<tr>
+<td>首見月租金</td>
+<td>群組內最早被發現的那則刊登的首見月租金</td>
+</tr>
+<tr>
+<td>最大價格變動次數、最大在架天數、最大照片數</td>
+<td>群組內的最大值</td>
+</tr>
+<tr>
+<td>其餘欄位</td>
+<td>群組內最常見的值</td>
+</tr>
+</tbody>
+</table>
+<h3 id="季包與年度包的原始資料">季包與年度包的原始資料</h3>
+<p>同一則刊登跨了好幾個月時，季包只留一列：取「物件最後更新時間」最晚那個月的<strong>整列</strong>。0.3 是每個欄位各取跨月最常見的值，同一列的欄位可能來自不同月份。</p>
+<h2 id="共同資料欄位">共同資料欄位</h2>
+<ol>
+<li>欄位名稱以「？」結尾的是二選一的欄位：CSV 中 <code>T</code> 為是／有、<code>F</code> 為否／無</li>
+<li>缺少資料時，CSV 標示為 <code>-</code></li>
+<li>未特別說明者，意義與 <a href="/about-data-set/0.3#%E5%85%B1%E5%90%8C%E8%B3%87%E6%96%99%E6%AC%84%E4%BD%8D">0.3 版</a>相同</li>
+</ol>
+<h3 id="沿用-03-的欄位">沿用 0.3 的欄位</h3>
+<p>交易與物件基本資訊、物件硬體資訊、價位資訊、環境設備與限制各欄，名稱、順序、意義皆與 0.3 相同，請見 <a href="/about-data-set/0.3#%E5%85%B1%E5%90%8C%E8%B3%87%E6%96%99%E6%AC%84%E4%BD%8D">0.3 版的欄位說明</a>。1.0 對其中三欄的說明更精確：</p>
+<table>
+<thead>
+<tr>
+<th>欄位名稱</th>
+<th>說明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>物件首次發現時間</td>
+<td>本資料集第一次在平台的列表上看到這則刊登的時間</td>
+</tr>
+<tr>
+<td>物件最後更新時間</td>
+<td>本資料集最後一次看到這則刊登（列表或物件頁）的時間</td>
+</tr>
+<tr>
+<td>刊登者編碼</td>
+<td>由刊登者的可辨識資訊算出的雜湊值；同一位刊登者在不同月份的編碼相同</td>
+</tr>
+</tbody>
+</table>
+<h3 id="10-新增欄位">1.0 新增欄位</h3>
+<p>全部是「實驗中」。來源皆為刊登平台的物件頁；刊登者沒寫的就是 <code>-</code> 或「未填」。</p>
+<table>
+<thead>
+<tr>
+<th>欄位名稱</th>
+<th>說明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>刊登平台刊登時間</td>
+<td>平台顯示的刊登日（只到日）。頁面寫「N 天前」時以抓取當天回推，可能差一天</td>
+</tr>
+<tr>
+<td>首見月租金</td>
+<td>本資料集第一次觀測到的月租金。逐日紀錄自 2026/09/01 開始，當天就在架上的刊登更早的價格不可知，為 <code>-</code></td>
+</tr>
+<tr>
+<td>價格變動次數</td>
+<td>本資料集逐日觀測到月租金改變的次數（2026/09/01 起累計），不採用平台自己宣稱的降價紀錄</td>
+</tr>
+<tr>
+<td>在架天數</td>
+<td>物件首次發現時間到成交日的天數；尚未成交則算到物件最後更新時間</td>
+</tr>
+<tr>
+<td>重複物件群組編碼</td>
+<td>見<a href="#%E9%87%8D%E8%A4%87%E7%89%A9%E4%BB%B6%E7%9A%84%E9%81%8E%E6%BF%BE%E6%A2%9D%E4%BB%B6">重複物件的過濾條件</a>；缺約略地點或坪數時為 <code>-</code></td>
+</tr>
+<tr>
+<td>照片數</td>
+<td>物件頁的照片張數；不提供照片內容或網址</td>
+</tr>
+<tr>
+<td>電費計價方式</td>
+<td><a href="#%E7%B7%A8%E7%A2%BC%E8%A1%A8">編碼過</a>：依台電帳單、平分帳單、刊登者自訂、未填</td>
+</tr>
+<tr>
+<td>每度電價</td>
+<td>刊登者自訂電費、而且文字裡明確寫出每度幾元時的金額（元／度）。寫夏季、非夏季不同價，或寫的不是每度價格時為 <code>-</code>，所以多數刊登沒有值</td>
+</tr>
+<tr>
+<td>水費計價方式</td>
+<td><a href="#%E7%B7%A8%E7%A2%BC%E8%A1%A8">編碼過</a>：依台水帳單、平分帳單、刊登者自訂、未填</td>
+</tr>
+<tr>
+<td>收取服務費？</td>
+<td>刊登頁是否註明承租人要付仲介服務費；頁面沒寫為 <code>-</code></td>
+</tr>
+<tr>
+<td>仲介服務費（月數）</td>
+<td>服務費折合幾個月租金（半個月為 0.5）；寫定額或沒寫為 <code>-</code></td>
+</tr>
+<tr>
+<td>最短租期（月）</td>
+<td>以月計；以天計的換算成月（14 天為 0.5）</td>
+</tr>
+<tr>
+<td>身份要求</td>
+<td>刊登者勾選的身份，以 <code>|</code> 分隔，例如 <code>學生|上班族</code>。0.3 的「有身份限制？」只說有沒有，這一欄是內容</td>
+</tr>
+<tr>
+<td>法定用途</td>
+<td><a href="#%E7%B7%A8%E7%A2%BC%E8%A1%A8">編碼過</a>：刊登者填寫的建物登記用途，選項同內政部地政司的建物主要用途代碼</td>
+</tr>
+<tr>
+<td>裝潢程度</td>
+<td><a href="#%E7%B7%A8%E7%A2%BC%E8%A1%A8">編碼過</a>：刊登者自己填的裝潢程度</td>
+</tr>
+<tr>
+<td>建物面積</td>
+<td>權狀上的建物坪數。0.3 起的「坪數」是刊登者填的可使用坪數，兩者常常不同</td>
+</tr>
+<tr>
+<td>可報稅？</td>
+<td>平台標籤：房東同意承租人申報租金支出</td>
+</tr>
+<tr>
+<td>可入籍？</td>
+<td>平台標籤：可設戶籍</td>
+</tr>
+<tr>
+<td>接受租金補貼？</td>
+<td>平台標籤：房東同意承租人申請租金補貼</td>
+</tr>
+<tr>
+<td>社會住宅？</td>
+<td>平台標籤：刊登者標示為社會住宅</td>
+</tr>
+<tr>
+<td>平台標籤</td>
+<td>物件頁上所有的平台標籤原文，以 <code>|</code> 分隔；上面四欄以外的標籤（近捷運、有陽台等）在這裡</td>
+</tr>
+</tbody>
+</table>
+<p>消除重複資料集另外多出：重複物件數、最低月租金、最高月租金、刊登者數、最早刊登平台刊登時間、最大價格變動次數、最大在架天數、最大照片數。</p>
+<h3 id="停用欄位">停用欄位</h3>
+<p>以下 14 欄在 1.0 保留欄位、值一律為 <code>-</code>，1.1 移除：</p>
+<table>
+<thead>
+<tr>
+<th>欄位</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>附近有_學校？、附近有_公園？、附近有_百貨公司？、附近有_超商？、附近有_傳統市場？、附近有_夜市？、附近有_醫療機構？</td>
+<td>591 於 2021 年改版後不再提供，此後一律為 <code>-</code></td>
+</tr>
+<tr>
+<td>附近的捷運站數、附近的公車站數、附近的火車站數、附近的高鐵站數、附近的公共自行車數（實驗中）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>提供家具_桌子？、提供家具_椅子？</td>
+<td>591 於 2026 年把兩者併成「桌椅」，又在 2026 年 12 月把這一項從設備清單拿掉</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_metajson">_meta.json</h2>
+<p>每個壓縮檔的 <code>tw-rental-data/</code> 目錄下有一個 <code>_meta.json</code>，讓程式不必猜這包資料是哪一版：</p>
+<table>
+<thead>
+<tr>
+<th>鍵</th>
+<th>內容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dataset_version</code></td>
+<td>資料集版本，本版為 <code>1.0</code></td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td>檔案編碼，<code>utf-8</code></td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>raw</code>（原始資料）或 <code>deduplicated</code>（消除重複住宅）</td>
+</tr>
+<tr>
+<td><code>period</code></td>
+<td>涵蓋期間，例如 <code>2026-12</code>、<code>2026-Q4</code></td>
+</tr>
+<tr>
+<td><code>generated_at</code></td>
+<td>產生時間</td>
+</tr>
+<tr>
+<td><code>rows</code>、<code>vendors</code></td>
+<td>總列數，與各來源平台的列數、解析程式版本</td>
+</tr>
+<tr>
+<td><code>source_packs</code></td>
+<td>季包與消除重複資料：由哪些月包合成</td>
+</tr>
+<tr>
+<td><code>fields</code></td>
+<td>每個欄位的狀態；停用（<code>deprecated</code>）的另有 <code>remove_in</code></td>
+</tr>
+<tr>
+<td><code>known_issues</code></td>
+<td>這包資料特有的已知問題</td>
+</tr>
+<tr>
+<td><code>schema_url</code>、<code>codebook_url</code></td>
+<td>本頁與<a href="#%E7%B7%A8%E7%A2%BC%E8%A1%A8">編碼表</a>的網址</td>
+</tr>
+</tbody>
+</table>
+<h2 id="資料集的限制">資料集的限制</h2>
+<h3 id="網頁上存在但不會匯出的資料">網頁上存在，但不會匯出的資料</h3>
+<p>為避免著作權與隱私疑慮，以下資料不會加入本資料集：</p>
+<ol>
+<li>標題、物件說明：含電話、地址與行銷文字</li>
+<li>地址：只提供平台給的約略座標</li>
+<li>照片內容與網址：只提供張數</li>
+<li>刊登者的姓名與聯絡方式：只提供雜湊後的編碼</li>
+<li>瀏覽數：平台只給前一天的瀏覽人數，不是累計值</li>
+</ol>
+<h3 id="可能無法抓到的資料">可能無法抓到的資料</h3>
+<ol>
+<li>物件在一天內多次更新時，只收錄當天最後的狀態</li>
+<li>消除重複資料集中，多則刊登合併時收錄出現頻率最高的值</li>
+</ol>
+<h2 id="已知的問題">已知的問題</h2>
+<ol>
+<li><strong>「刊登平台刊登時間」「照片數」只有 2026/12/15 以後抓到物件頁的刊登有值</strong>。之前就下架的刊登為 <code>-</code>，所以第四季季包裡 10、11 月的刊登這兩欄多數是空的。</li>
+<li><strong>「首見月租金」「價格變動次數」自 2026/09/01 起算</strong>。當天就在架上的刊登，首見月租金為 <code>-</code>、價格變動次數只算 9/1 之後的。</li>
+<li><strong>第四季季包與已發布的 10、11 月月包不同版</strong>：月包是 0.3，季包是 1.0。兩者的 0.3 欄位值相同，但消除重複資料的合併規則不同，列數不能直接比較。</li>
+<li><strong>1.0 與 0.3 的消除重複資料不能直接相接</strong>：合併規則改變後列數會下降，跨 2026 年 11、12 月比較物件數時請改用原始資料，或用「重複物件群組編碼」自行對 0.3 的原始資料重做合併。</li>
+<li>「每度電價」只在文字明確寫出每度價格時才有值，沒有值不代表不收電費。</li>
+<li>「法定用途」為「見使用執照」者，是登記簿上真的這樣登記（要另外查使用執照），不是沒填。</li>
+<li>591 的車位刊登沒有 1.0 的新欄位。</li>
+<li>沿用自 0.3 的問題：出租天數可能因平台在成交後數日才補列而偏長；本資料集以 UTF-8 釋出，用 Excel 直接開啟會是亂碼，請改用匯入，步驟見<a href="/download#excel">下載頁的說明</a>。</li>
+</ol>
+<h2 id="編碼表">編碼表</h2>
+<p>編碼表隨每個壓縮檔附在 <code>tw-rental-data/編碼表/</code> 目錄下。縣市、鄉鎮市區的編碼較長，請直接看檔案，或見 <a href="https://github.com/g0v/tw-rental-house-data/tree/master/csv-aggregator/%E7%B7%A8%E7%A2%BC%E8%A1%A8">GitHub</a>。已發布的編碼只增不改。</p>
+<h3 id="交易狀態">交易狀態</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>待出租</td>
+</tr>
+<tr>
+<td>1</td>
+<td>已消失（頁面關閉，不確定是否出租）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>已出租</td>
+</tr>
+</tbody>
+</table>
+<h3 id="刊登者類型">刊登者類型</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>屋主</td>
+</tr>
+<tr>
+<td>1</td>
+<td>代理人</td>
+</tr>
+<tr>
+<td>2</td>
+<td>房仲</td>
+</tr>
+</tbody>
+</table>
+<h3 id="建物類型">建物類型</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>公寓</td>
+</tr>
+<tr>
+<td>1</td>
+<td>透天</td>
+</tr>
+<tr>
+<td>2</td>
+<td>電梯大樓</td>
+</tr>
+<tr>
+<td>3</td>
+<td>華廈</td>
+</tr>
+<tr>
+<td>4</td>
+<td>工商業大樓</td>
+</tr>
+<tr>
+<td>5</td>
+<td>倉庫</td>
+</tr>
+<tr>
+<td>6</td>
+<td>店面（店鋪）</td>
+</tr>
+<tr>
+<td>7</td>
+<td>廠辦</td>
+</tr>
+<tr>
+<td>8</td>
+<td>工廠</td>
+</tr>
+<tr>
+<td>9</td>
+<td>農舍</td>
+</tr>
+</tbody>
+</table>
+<h3 id="物件類型">物件類型</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>整層住家</td>
+</tr>
+<tr>
+<td>1</td>
+<td>獨立套房</td>
+</tr>
+<tr>
+<td>2</td>
+<td>分租套房</td>
+</tr>
+<tr>
+<td>3</td>
+<td>雅房</td>
+</tr>
+<tr>
+<td>4</td>
+<td>車位</td>
+</tr>
+<tr>
+<td>5</td>
+<td>其他</td>
+</tr>
+<tr>
+<td>6</td>
+<td>倉庫</td>
+</tr>
+<tr>
+<td>7</td>
+<td>場地</td>
+</tr>
+</tbody>
+</table>
+<h3 id="押金類型">押金類型</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>月</td>
+</tr>
+<tr>
+<td>1</td>
+<td>定額</td>
+</tr>
+<tr>
+<td>2</td>
+<td>面議</td>
+</tr>
+<tr>
+<td>3</td>
+<td>其他</td>
+</tr>
+</tbody>
+</table>
+<h3 id="性別限制">性別限制</h3>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>不限</td>
+</tr>
+<tr>
+<td>1</td>
+<td>限女</td>
+</tr>
+<tr>
+<td>2</td>
+<td>限男</td>
+</tr>
+<tr>
+<td>3</td>
+<td>其他</td>
+</tr>
+</tbody>
+</table>
+<h3 id="電費計價方式">電費計價方式</h3>
+<p>1.0 新增。</p>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>未填</td>
+</tr>
+<tr>
+<td>1</td>
+<td>依台電帳單</td>
+</tr>
+<tr>
+<td>2</td>
+<td>平分帳單</td>
+</tr>
+<tr>
+<td>3</td>
+<td>刊登者自訂</td>
+</tr>
+</tbody>
+</table>
+<h3 id="水費計價方式">水費計價方式</h3>
+<p>1.0 新增。</p>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>未填</td>
+</tr>
+<tr>
+<td>1</td>
+<td>依台水帳單</td>
+</tr>
+<tr>
+<td>2</td>
+<td>平分帳單</td>
+</tr>
+<tr>
+<td>3</td>
+<td>刊登者自訂</td>
+</tr>
+</tbody>
+</table>
+<h3 id="裝潢程度">裝潢程度</h3>
+<p>1.0 新增。</p>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>未填</td>
+</tr>
+<tr>
+<td>1</td>
+<td>尚未裝潢</td>
+</tr>
+<tr>
+<td>2</td>
+<td>簡易裝潢</td>
+</tr>
+<tr>
+<td>3</td>
+<td>中檔裝潢</td>
+</tr>
+<tr>
+<td>4</td>
+<td>高檔裝潢</td>
+</tr>
+</tbody>
+</table>
+<h3 id="法定用途">法定用途</h3>
+<p>1.0 新增。選項與順序同內政部地政司的建物主要用途代碼，右欄是地政司的代碼。</p>
+<table>
+<thead>
+<tr>
+<th>編碼</th>
+<th>代表</th>
+<th>地政司代碼</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>未填</td>
+<td></td>
+</tr>
+<tr>
+<td>1</td>
+<td>住家用</td>
+<td>A</td>
+</tr>
+<tr>
+<td>2</td>
+<td>商業用</td>
+<td>B</td>
+</tr>
+<tr>
+<td>3</td>
+<td>工業用</td>
+<td>C</td>
+</tr>
+<tr>
+<td>4</td>
+<td>農業用</td>
+<td>D</td>
+</tr>
+<tr>
+<td>5</td>
+<td>農舍</td>
+<td>E</td>
+</tr>
+<tr>
+<td>6</td>
+<td>住商用</td>
+<td>F</td>
+</tr>
+<tr>
+<td>7</td>
+<td>住工用</td>
+<td>G</td>
+</tr>
+<tr>
+<td>8</td>
+<td>工商用</td>
+<td>H</td>
+</tr>
+<tr>
+<td>9</td>
+<td>共有部分</td>
+<td>J</td>
+</tr>
+<tr>
+<td>10</td>
+<td>列管標準廠房</td>
+<td>K</td>
+</tr>
+<tr>
+<td>11</td>
+<td>國民住宅</td>
+<td>L</td>
+</tr>
+<tr>
+<td>12</td>
+<td>市場攤位</td>
+<td>M</td>
+</tr>
+<tr>
+<td>13</td>
+<td>停車空間</td>
+<td>P</td>
+</tr>
+<tr>
+<td>14</td>
+<td>其他</td>
+<td>T</td>
+</tr>
+<tr>
+<td>15</td>
+<td>見使用執照</td>
+<td>Y</td>
+</tr>
+<tr>
+<td>16</td>
+<td>見其他登記事項</td>
+<td>Z</td>
+</tr>
+</tbody>
+</table>
+<p>除上表外，交易狀態、刊登者類型、建物類型、物件類型、押金類型、性別限制都另有 <code>65535</code>，代表不明。</p>
+<h2 id="各資料來源原始資料與資料集欄位對照表">各資料來源原始資料與資料集欄位對照表</h2>
+<h3 id="591-租屋網">591 租屋網</h3>
+<p>沿用 0.3 的對照見 <a href="/about-data-set/0.3#591-%E7%A7%9F%E5%B1%8B%E7%B6%B2">0.3 版</a>。1.0 新增欄位的收集方式：</p>
+<table>
+<thead>
+<tr>
+<th>資料集欄位</th>
+<th>591 租屋網的收集方式、差異</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>刊登平台刊登時間</td>
+<td>物件頁的「此房屋在 M 月 D 日發佈」或「N 天前發佈」；沒有年份，以抓取日往回找最近的那一天</td>
+</tr>
+<tr>
+<td>電費計價方式、水費計價方式</td>
+<td>591 給刊登者的固定選項（依台電／台水繳費、平分）對應到「依帳單」「平分帳單」；刊登者自己寫的文字歸為刊登者自訂</td>
+</tr>
+<tr>
+<td>每度電價</td>
+<td>自訂電費的文字裡有「度」且金額在合理範圍內才取；寫夏季／非夏季兩種價格的不取</td>
+</tr>
+<tr>
+<td>收取服務費？、仲介服務費（月數）</td>
+<td>物件頁的「服務費」一欄：寫不收、免收為否，其餘有填為是；寫「半個月租金」「1 個月租金」時才有月數</td>
+</tr>
+<tr>
+<td>法定用途</td>
+<td>物件頁的「法定用途」；591 寫「見使照」者歸為「見使用執照」，選項以外的文字歸為「其他」</td>
+</tr>
+<tr>
+<td>建物面積</td>
+<td>物件頁的「建物坪數」（2026 年 12 月前叫「建物面積」）</td>
+</tr>
+<tr>
+<td>可報稅？等四欄、平台標籤</td>
+<td>物件頁標題下方的標籤</td>
+</tr>
+<tr>
+<td>照片數</td>
+<td>物件頁「查看全部 N 張照片」的 N</td>
+</tr>
+<tr>
+<td>重複物件群組編碼、在架天數、首見月租金、價格變動次數</td>
+<td>由本資料集的其他欄位與逐日觀測算出，非 591 提供</td>
+</tr>
+</tbody>
+</table>
+</div></article></div></main><footer class="mt-auto border-t border-rule bg-terrazzo"><div class="mx-auto max-w-6xl px-4 py-6 text-sm leading-relaxed text-ink-soft"><p>本網站的所有資料，除另外註明，皆以<a class="text-tile-deep underline" href="https://creativecommons.org/publicdomain/zero/1.0/deed.zh_TW" target="_blank" rel="noopener">CC0</a>拋棄一切著作相關權利，提供公眾使用。</p><p class="mt-1">若有使用上的疑問，歡迎於網站留言、<a class="text-tile-deep underline" href="mailto:open-tw-rental-house@ddio.io">來信</a>，或至<a class="text-tile-deep underline" href="https://github.com/g0v/tw-rental-house-data" target="_blank" rel="noopener">專案頁面</a>詢問。</p></div></footer></body></html>
