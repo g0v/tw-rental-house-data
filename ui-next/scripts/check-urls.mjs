@@ -46,6 +46,7 @@ const pages = [
   '/about-data-set/0.1',
   '/about-data-set/0.2',
   '/about-data-set/0.3',
+  '/about-data-set/1.0',
   // 這兩條為 redirect 頁（meta refresh 到 /blog）
   '/blog/post',
   '/blog/tag',
