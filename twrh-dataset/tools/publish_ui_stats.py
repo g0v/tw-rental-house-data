@@ -22,6 +22,27 @@ import zipfile
 
 TYPE_BY_KIND = {'Raw': '原始資料', 'Deduplicated': '消除重複住宅'}
 VENDOR_UI_NAME = {'591 租屋網': '591'}
+META_NAME = '_meta.json'       # schema 1.0 起月包內附的版本資訊檔
+LEGACY_DATA_VER = '0.3'        # 沒有 _meta.json 的包
+
+
+def is_data_file(name, suffix):
+    return name.endswith(suffix) and '編碼表' not in name \
+        and os.path.basename(name) != META_NAME
+
+
+def dataset_version(path):
+    """包的資料集版本：讀 zip 內的 _meta.json，沒有這個檔＝0.3。
+
+    下載頁用它連到 /about-data-set/<版本>，寫錯使用者會讀到另一版的欄位說明。"""
+    with zipfile.ZipFile(path) as z:
+        metas = [n for n in z.namelist() if os.path.basename(n) == META_NAME]
+        if not metas:
+            return LEGACY_DATA_VER
+        version = json.loads(z.read(metas[0])).get('dataset_version')
+    if not version:
+        raise SystemExit(f'{META_NAME} 沒有 dataset_version: {path}')
+    return str(version)
 
 
 def zip_kind(path):
@@ -36,14 +57,13 @@ def inner_data_size(path, suffix):
     """UI 的 size_byte 慣例＝解壓後資料檔大小（非 zip 檔大小）；空 zip 回 0。"""
     with zipfile.ZipFile(path) as z:
         return sum(i.file_size for i in z.infolist()
-                   if i.filename.endswith(suffix) and '編碼表' not in i.filename)
+                   if is_data_file(i.filename, suffix))
 
 
 def zip_counts(path):
     """讀 zip 內 metadata json；沒有就退回數 CSV 行數。"""
     with zipfile.ZipFile(path) as z:
-        metas = [n for n in z.namelist()
-                 if n.endswith('.json') and '編碼表' not in n]
+        metas = [n for n in z.namelist() if is_data_file(n, '.json')]
         if metas:
             meta = json.loads(z.read(metas[0]))
             total = meta.get('_total')
@@ -52,8 +72,7 @@ def zip_counts(path):
                 for k, v in meta.items() if k != '_total']
             if total is not None:
                 return total, sources
-        csvs = [n for n in z.namelist()
-                if n.endswith('.csv') and '編碼表' not in n]
+        csvs = [n for n in z.namelist() if is_data_file(n, '.csv')]
         assert len(csvs) == 1, f'zip 內 CSV 數量異常: {csvs}'
         with z.open(csvs[0]) as f:
             total = sum(1 for _ in io.TextIOWrapper(f, 'utf-8')) - 1
@@ -100,7 +119,7 @@ def main():
         row = existing if existing is not None else {}
         row.update({
             'schema_ver': '1.0.0',
-            'data_ver': '0.3',
+            'data_ver': dataset_version(path),
             'time': args.time,
             'type': row_type,
             'total_count': total,
