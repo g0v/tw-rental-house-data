@@ -89,6 +89,7 @@ poetry run python tools/compare_parsed.py A B                 # 兩組 parsed pa
 # 月度出貨每月 1 日 07:00，皆 Asia/Taipei；定義在 devop/aws/*.tf）
 poetry run python devop/runcheck.py [YYYY-MM-DD]        # 當日雲上驗收摘要：task／stage 時間軸／manifest／日包
 ./devop/aws/publish-cloud.sh [YYYYMM] [--dry-run|--resume --quality-issue <id>]   # 起一個 publisher task 跑 publish.sh
+#   publish.sh 在季末月份另出季包、12 月再出年度包（合併→驗→上傳→UI 列）；該期間月包不齊或資料集版本不一致就跳過並在通知說明，不擋月包
 ./devop/aws/run-cloud.sh <command...>                   # 用 crawler image 跑一次性指令（twrhctl 補跑、flow --from），runbook 見 devop/aws/README.md
 # 臨時上雲測 list/detail 前先暫停掃描：cd devop/aws && terraform apply -var enable_sweep_schedule=false
 # run-task 一次只發一個、發完 list-tasks 確認（09-04 誤發兩個搶同一 queue 的教訓）
