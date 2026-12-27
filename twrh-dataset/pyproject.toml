@@ -19,6 +19,13 @@ pyyaml = "^6.0.3"
 pyarrow = ">=21"
 
 
+# 臉書租屋社團的欄位抽取（twrhctl fbextract）才需要；爬蟲 image 不裝。poetry install --with fb
+[tool.poetry.group.fb]
+optional = true
+
+[tool.poetry.group.fb.dependencies]
+anthropic = ">=0.80"
+
 [tool.poetry.group.dev.dependencies]
 pylint = "*"
 pylint-plugin-utils = "*"

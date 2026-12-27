@@ -45,7 +45,8 @@ class Pack:
         return self.rows('fb-rental-raw/{}.jsonl'.format(self.manifest['pack_date']))
 
     def heat_rows(self):
-        return self.rows('fb-rental-heat/{}.jsonl'.format(self.manifest['pack_date']))
+        name = 'fb-rental-heat/{}.jsonl'.format(self.manifest['pack_date'])
+        return self.rows(name) if name in self.names else iter(())
 
 
 def validate(path, expect_date=None, expect_revision=None, known_post_ids=()):

@@ -3,8 +3,9 @@
     twrhctl fbextract --date 2026-12-27            # 讀 raw/fb-rental/<date>.zip（TWRH_RAW_BUCKET）
     twrhctl fbextract --file <zip>                 # 本機的包
 結果寫 <TWRH_ARTIFACT_DIR>/fbrental/extract/<date>/{posts.jsonl,summary.json}，跨日快取在
-fbrental/cache/。需要 ANTHROPIC_API_KEY 與 anthropic 套件（尚未列入 pyproject，本機以
-`uv run --with anthropic` 帶入）。中斷後同指令重跑即續跑，不重送已送出的批次。
+fbrental/cache/。需要 ANTHROPIC_API_KEY 與 anthropic 套件（pyproject 的選用群組 fb：
+`poetry install --with fb`）。中斷後同指令重跑即續跑，不重送已送出的批次。
+當天新貼文之外，heat 裡文字被改過的舊貼文（text_if_changed）也一起抽，輸出列帶 edited=true。
 '''
 import os
 import tempfile
@@ -45,8 +46,10 @@ class Command(BaseCommand):
             source = pack.archive_name(date, report['revision'])[:-4]
             out_dir = options['out'] or store.work_dir('extract', source)
             cache_dir = None if options['no_cache'] else store.work_dir('cache')
-            summary = extract.run(pack.Pack(path).raw_rows(), out_dir, source, cache_dir=cache_dir,
-                                  effort=options['effort'], log=self.stdout.write)
+            day = pack.Pack(path)
+            summary = extract.run(day.raw_rows(), out_dir, source, cache_dir=cache_dir,
+                                  effort=options['effort'], log=self.stdout.write,
+                                  edited=list(extract.edited_rows(day.heat_rows())))
         if summary['missing_posts']:
             raise CommandError('{} 則貼文沒有抽取結果，見 {}/summary.json'.format(
                 len(summary['missing_posts']), out_dir))

@@ -77,6 +77,9 @@ poetry run python -m twrhctl localprune [--dry-run]  # EFS 清理（prune stage�
 poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.0|0.3（預設 1.0，TWRH_EXPORT_SCHEMA=0.3 是停損開關）、--no-upload
 poetry run python -m twrhctl monthreport         # 月報 quality gate：疊 manifest 出月窗（0=綠、2=紅）
 poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh 用）
+poetry run python -m twrhctl fbingest [--dry-run]  # 臉書租屋社團日包（上游代理人每天丟進 incoming/fb-rental/）：驗過才複製到 raw/fb-rental/<date>.zip，不覆寫
+poetry run python -m twrhctl fbextract --date …    # 日包貼文 → 結構化欄位（Haiku、Batches API、跨日快取；需 ANTHROPIC_API_KEY 與 `poetry install --with fb`）；
+                                                 #   heat 裡文字被改過的舊貼文一起重抽（edited=true）；臉書的「（無法提供）」前綴記成 listing_unavailable
 
 # 離線／重放工具
 poetry run python tools/quality_offline.py --date …    # 跑斷言引擎（sync 回 manifests/ 即可）

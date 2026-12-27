@@ -171,6 +171,40 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(posts['2']['units'][0]['monthly_price_twd'], 8000)
         self.assertEqual((summary['distinct_texts'], summary['cache_hits'], summary['missing_posts']), (2, 0, []))
 
+    def test_edited_posts_and_unavailable_marker(self):
+        heat = [{'post_id': '9', 'group_name': '甲', 'text_if_changed': '（無法提供） 套房 8000'},
+                {'post_id': '8', 'group_name': '甲', 'text_if_changed': '雅房 4500'},
+                {'post_id': '7', 'group_name': '甲', 'text_if_changed': None}]
+        rows = [raw_row('1', '套房 8000', group='甲'), raw_row('2', '(無法提供) 雅房 5000')]
+        client = FakeClient()
+        out = os.path.join(self.tmp.name, 'd1')
+        summary = extract.run(rows, out, 'd1', client=client, log=lambda *_: None, sleep=lambda _: None,
+                              edited=list(extract.edited_rows(heat)))
+        with open(os.path.join(out, 'posts.jsonl'), encoding='utf-8') as f:
+            posts = {r['post_id']: r for r in map(json.loads, f)}
+        sent = json.loads(client.messages.batches.created[0][0]['params']['messages'][0]['content'])
+        # 前綴不送給模型；去掉前綴後和原文相同的只抽一次
+        self.assertEqual([p['text'] for p in sent], ['套房 8000', '雅房 5000', '雅房 4500'])
+        self.assertEqual(sorted(posts), ['1', '2', '8', '9'])
+        self.assertEqual([(p, posts[p]['edited'], posts[p]['listing_unavailable']) for p in sorted(posts)],
+                         [('1', False, False), ('2', False, True), ('8', True, False), ('9', True, True)])
+        self.assertEqual(posts['8']['units'][0]['monthly_price_twd'], 4500)
+        self.assertEqual((summary['edited_posts'], summary['listing_unavailable']), (2, 2))
+
+    def test_rental_without_units_is_retried_then_accepted(self):
+        empty = post_array(0, 8000)
+        empty[12] = []
+        chunk = [{'tk': 'k1'}]
+        got = {}
+        self.assertEqual(len(extract.absorb(json.dumps({'p': [empty]}), chunk, got, retry_empty=True)), 1)
+        self.assertEqual(got, {})
+        self.assertEqual(extract.absorb(json.dumps({'p': [empty]}), chunk, got), [])
+        self.assertEqual(got['k1']['units'], [])
+        listed_elsewhere = post_array(0, 8000)
+        listed_elsewhere[12], listed_elsewhere[11] = [], True
+        got = {}
+        self.assertEqual(extract.absorb(json.dumps({'p': [listed_elsewhere]}), chunk, got, retry_empty=True), [])
+
     def test_missing_rows_are_resent(self):
         client = FakeClient(drop_once=['雅房 5000'])
         summary, posts = self.run_extract([raw_row('1', '套房 8000'), raw_row('3', '雅房 5000')], 'd1', client)

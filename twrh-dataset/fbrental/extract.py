@@ -7,10 +7,17 @@
 - Message Batches API：半價、非即時，一批送完等結果；缺漏的再送一輪，最多三輪。
 
 續跑：每輪批次的 id 記在 state 檔，中斷後重跑不重送。state 記了當時的快取命中集合，
-命中集合變了就拒絕續跑（否則批次裡的序號會對到別的貼文）。'''
+命中集合變了就拒絕續跑（否則批次裡的序號會對到別的貼文）。
+
+刊出後被改過的貼文（heat 的 text_if_changed，2026-12-27 包起）和當天新貼文一起抽，輸出列帶
+edited=true；它們的 post_id 屬於先前的包，下游以最後一次抽取為準。
+
+臉書在刊登者把物件標成不再提供時，會在標題前加「（無法提供）」。這幾個字不是貼文內容：抽取前
+拿掉（否則同一段文字會被當成新文字再抽一次），並記在輸出列的 listing_unavailable。'''
 import hashlib
 import json
 import os
+import re
 import time
 
 from fbrental import schema
@@ -27,21 +34,45 @@ def text_key(text):
     return hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
 
 
-def group_texts(raw_rows):
-    '''raw 列 → (items, post_index)。items：相異文字各一筆（帶出現過的社團名，依出現順序）；
-    post_index：post_id → 文字鍵。沒有文字的貼文不在 post_index。'''
+UNAVAILABLE_MARK = re.compile(r'^\s*[（(]\s*無法提供\s*[）)]\s*')
+
+
+def strip_unavailable(text):
+    '''回 (去掉臉書「（無法提供）」前綴的文字, 有沒有這個前綴)。'''
+    text = (text or '').strip()
+    stripped = UNAVAILABLE_MARK.sub('', text, count=1)
+    return stripped, stripped != text
+
+
+def edited_rows(heat_rows):
+    '''heat 列裡文字被改過的貼文 → 與 raw 同形的列（post_id、group_name、text）。'''
+    for row in heat_rows:
+        if row.get('text_if_changed'):
+            yield {'post_id': row['post_id'], 'group_name': row['group_name'], 'text': row['text_if_changed']}
+
+
+def group_texts(raw_rows, edited=()):
+    '''raw 列（與改過的貼文）→ (items, post_index, post_flags)。items：相異文字各一筆（帶出現過的
+    社團名，依出現順序）；post_index：post_id → 文字鍵，沒有文字的貼文不在裡面；post_flags：
+    post_id → {'edited', 'listing_unavailable'}。'''
     items = {}
     post_index = {}
-    for row in raw_rows:
-        text = (row.get('text') or '').strip()
-        if not text:
-            continue
-        key = text_key(text)
-        item = items.setdefault(key, {'tk': key, 'text': text, 'groups': []})
-        if row['group_name'] not in item['groups']:
-            item['groups'].append(row['group_name'])
-        post_index[str(row['post_id'])] = key
-    return list(items.values()), post_index
+    post_flags = {}
+    for is_edit, rows in ((False, raw_rows), (True, edited)):
+        for row in rows:
+            text, unavailable = strip_unavailable(row.get('text'))
+            if not text:
+                continue
+            key = text_key(text)
+            item = items.setdefault(key, {'tk': key, 'text': text, 'groups': []})
+            if row['group_name'] not in item['groups']:
+                item['groups'].append(row['group_name'])
+            pid = str(row['post_id'])
+            if is_edit and pid in post_index:
+                continue        # 不該發生（raw 與 heat 的改動不同包）；以當天 raw 為準
+            post_index[pid] = key
+            post_flags[pid] = {'edited': is_edit, 'listing_unavailable': unavailable}
+    return list(items.values()), post_index, post_flags
 
 
 def cache_path(cache_dir, prompt, effort):
@@ -87,8 +118,11 @@ def request_params(prompt, effort, chunk):
     return params
 
 
-def absorb(message_text, chunk, got):
-    '''把一個請求的回覆併進 got；回這個請求裡格式不對的列的說明。'''
+def absorb(message_text, chunk, got, retry_empty=False):
+    '''把一個請求的回覆併進 got；回這個請求裡格式不對的列的說明。
+
+    retry_empty：出租貼文卻一間都沒抽出來、也沒標「還有其他房間沒列」的，當成沒回（下一輪重送）。
+    實測約兩千則有一則，重送通常就對；最後一輪照收，不讓一則貼文擋住整天。'''
     bad = []
     rows = json.loads(message_text)['p']
     for row in rows:
@@ -99,6 +133,9 @@ def absorb(message_text, chunk, got):
                 raise ValueError('n={!r}'.format(n))
             if chunk[n]['tk'] in got:
                 raise ValueError('dup n={}'.format(n))
+            if (retry_empty and decoded['post_kind'] == '出租' and not decoded['units']
+                    and not decoded['more_units_unlisted']):
+                raise ValueError('出租但沒有單位 n={}'.format(n))
             got[chunk[n]['tk']] = decoded
         except (ValueError, TypeError, KeyError) as e:
             bad.append(str(e)[:120])
@@ -106,15 +143,19 @@ def absorb(message_text, chunk, got):
 
 
 def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client=None, log=print,
-        sleep=time.sleep):
+        sleep=time.sleep, edited=()):
     '''抽取一個資料包。回 summary；結果寫 <out_dir>/posts.jsonl（一則貼文一行）與 summary.json。
 
-    source：這次抽取的名字（通常是 pack 日期），快取用它分辨「自己寫的」。'''
+    source：這次抽取的名字（通常是 pack 日期），快取用它分辨「自己寫的」。
+    edited：刊出後文字被改過的貼文（edited_rows 的輸出），和 raw 一起抽。'''
     with open(PROMPT_PATH, encoding='utf-8') as f:
         prompt = f.read()
     os.makedirs(out_dir, exist_ok=True)
-    items, post_index = group_texts(raw_rows)
-    log('貼文 {} 則有文字，相異文字 {}'.format(len(post_index), len(items)))
+    items, post_index, post_flags = group_texts(raw_rows, edited)
+    n_edited = sum(1 for f in post_flags.values() if f['edited'])
+    n_unavailable = sum(1 for f in post_flags.values() if f['listing_unavailable'])
+    log('貼文 {} 則有文字（其中改過的 {}、標成不再提供的 {}），相異文字 {}'.format(
+        len(post_index), n_edited, n_unavailable, len(items)))
 
     cpath = cache_path(cache_dir, prompt, effort) if cache_dir else None
     cached, mine = load_cache(cpath, source)
@@ -178,7 +219,7 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
                 continue
             try:
                 text = next(c.text for c in message.content if c.type == 'text')
-                bad.extend(absorb(text, chunk, got))
+                bad.extend(absorb(text, chunk, got, retry_empty=rnd < MAX_ROUNDS - 1))
             except (StopIteration, ValueError, KeyError, TypeError) as e:
                 bad.append('{}: {}'.format(result.custom_id, str(e)[:80]))
         if rnd == 0 and len(got) < 0.5 * len(items):
@@ -198,7 +239,8 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
     with open(os.path.join(out_dir, 'posts.jsonl'), 'w', encoding='utf-8') as f:
         for pid, key in post_index.items():
             if key in got:
-                f.write(json.dumps({'post_id': pid, 'tk': key, **got[key]}, ensure_ascii=False) + '\n')
+                f.write(json.dumps({'post_id': pid, 'tk': key, **post_flags[pid], **got[key]},
+                                   ensure_ascii=False) + '\n')
     totals = {}
     for u in usage:
         for name, value in u.items():
@@ -207,7 +249,8 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
     summary = {
         'source': source, 'model': MODEL, 'effort': effort,
         'prompt_sha1': hashlib.sha1(prompt.encode('utf-8')).hexdigest()[:8],
-        'posts_with_text': len(post_index), 'distinct_texts': len(items), 'cache_hits': len(hits),
+        'posts_with_text': len(post_index), 'edited_posts': n_edited, 'listing_unavailable': n_unavailable,
+        'distinct_texts': len(items), 'cache_hits': len(hits),
         'extracted_texts': len(got), 'missing_posts': missing, 'bad': bad,
         'requests': len(usage), 'usage': totals, 'rounds': state['rounds'],
     }
