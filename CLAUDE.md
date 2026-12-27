@@ -79,6 +79,7 @@ poetry run python -m twrhctl monthreport         # 月報 quality gate：疊 man
 poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh 用）
 poetry run python -m twrhctl fbingest [--dry-run]  # 臉書租屋社團日包（上游代理人每天丟進 incoming/fb-rental/）：驗過才複製到 raw/fb-rental/<date>.zip，不覆寫
 poetry run python -m twrhctl fbextract --date …    # 日包貼文 → 結構化欄位（Haiku、Batches API、跨日快取；需 ANTHROPIC_API_KEY 與 `poetry install --with fb`）；
+poetry run python -m twrhctl fbdaily [--dry-run]   # 雲上無人值守版（排程 09:30／14:30，task 家族 twrh-fb）：fbingest → 最近 3 包沒抽的抽取 → 結果上 fbrental/extract/<包名>/；綠燈不出聲，出事才 Slack
                                                  #   heat 裡文字被改過的舊貼文一起重抽（edited=true）；臉書的「（無法提供）」前綴記成 listing_unavailable
 
 # 離線／重放工具
@@ -88,8 +89,8 @@ poetry run python tools/rerun_from_raws.py --from … --to … [--parquet-dir ar
 poetry run python tools/compare_parsed.py A B                 # 兩組 parsed parquet 逐欄比：pipeline 分區 vs rerun 重放、或新舊 parser 版本 diff
 ./tools/sync-dev-data.sh                               # 成員用：拉 manifests/＋近 N 天 raw 日包＋list/、parsed/ 分區（需 bucket 讀權限）
 
-# 雲上營運（AWS_PROFILE=twrh；三條 EventBridge 排程：日跑 02:10、前緣掃描 05/08/11/14/17/20/23、
-# 月度出貨每月 1 日 07:00，皆 Asia/Taipei；定義在 devop/aws/*.tf）
+# 雲上營運（AWS_PROFILE=twrh；四條 EventBridge 排程：日跑 02:10、前緣掃描 05/08/11/14/17/20/23、
+# 月度出貨每月 1 日 07:00、臉書日包 09:30／14:30，皆 Asia/Taipei；定義在 devop/aws/*.tf）
 poetry run python devop/runcheck.py [YYYY-MM-DD]        # 當日雲上驗收摘要：task／stage 時間軸／manifest／日包
 ./devop/aws/publish-cloud.sh [YYYYMM] [--dry-run|--resume --quality-issue <id>]   # 起一個 publisher task 跑 publish.sh
 #   publish.sh 在季末月份另出季包、12 月再出年度包（合併→驗→上傳→UI 列）；該期間月包不齊或資料集版本不一致就跳過並在通知說明，不擋月包

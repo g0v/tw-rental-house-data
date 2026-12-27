@@ -160,3 +160,15 @@ variable "autothrottle" {
   default     = "1"
 }
 
+
+variable "enable_fb_schedule" {
+  description = "臉書租屋日包的每日流程（twrhctl fbdaily，2026-12-27）；default true，理由同 enable_schedule"
+  type        = bool
+  default     = true
+}
+
+variable "fb_schedule" {
+  description = "臉書日包 cron（Asia/Taipei）：上游早上上傳；第二次在 --alert-after（12 點）之後，包沒到或沒抽完由它示警"
+  type        = string
+  default     = "cron(30 9,14 * * ? *)"
+}

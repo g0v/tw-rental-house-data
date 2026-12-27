@@ -46,6 +46,7 @@ class Command(BaseCommand):
             self.stdout.write('incoming/ 沒有待收的包（{} 個都已歸檔）'.format(len(incoming)))
             return
         failed = 0
+        self.archived_now = []
         with tempfile.TemporaryDirectory() as tmp:
             known = self.recent_post_ids(s3, bucket, archived, tmp)
             for name, (date, revision) in todo:
@@ -66,6 +67,7 @@ class Command(BaseCommand):
                 s3.copy_object(Bucket=bucket, Key=target,
                                CopySource={'Bucket': bucket, 'Key': store.INCOMING_PREFIX + name})
                 self.stdout.write('    歸檔 → s3://{}/{}'.format(bucket, target))
+                self.archived_now.append(pack.archive_name(date, revision))
         if failed:
             raise CommandError('{} 個包驗證不過，留在 incoming/'.format(failed))
 

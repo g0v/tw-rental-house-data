@@ -1,9 +1,10 @@
 '''抽取輸出的格式：模型回位置陣列（不寫欄位名，省輸出 token），這裡驗型別後還原成 dict。
 
-欄位順序與 prompts/extract_v8.md 的輸出格式一節一一對應，改一邊要改另一邊。'''
+欄位順序與 prompts/extract_v9.md 的輸出格式一節一一對應，改一邊要改另一邊。'''
 POST_FIELDS = ['n', 'post_kind', 'region_city', 'region_district', 'region_basis', 'total_floor',
                'deposit_months', 'poster_type', 'electricity_type', 'electricity_per_kwh',
-               'closed_at_post', 'more_units_unlisted', 'units']
+               'closed_at_post', 'more_units_unlisted', 'flat_n_bedroom', 'flat_n_living_room',
+               'flat_n_bathroom', 'units']
 UNIT_FIELDS = ['unit_label', 'property_type', 'private_bathroom', 'monthly_price_twd', 'floor_ping',
                'floor', 'n_bedroom', 'n_living_room', 'n_bathroom']
 
@@ -26,7 +27,8 @@ POST_TYPES = {
     'region_city': _STR, 'region_district': _STR, 'region_basis': _enum('明寫', '推定'),
     'total_floor': _INT, 'deposit_months': _NUM, 'poster_type': _enum('仲介業者', '屋主', '房客'),
     'electricity_type': _enum('台電', '非台電定額', '依帳單分攤', '含電', '另計未具名', '未提'),
-    'electricity_per_kwh': _NUM, 'closed_at_post': (bool,), 'more_units_unlisted': (bool,)}
+    'electricity_per_kwh': _NUM, 'closed_at_post': (bool,), 'more_units_unlisted': (bool,),
+    'flat_n_bedroom': _NUM, 'flat_n_living_room': _NUM, 'flat_n_bathroom': _NUM}
 UNIT_TYPES = {
     'unit_label': _STR,
     'property_type': _enum('整層住家', '獨立套房', '分租套房', '套房', '雅房', '車位', '店面', '辦公', '其他'),

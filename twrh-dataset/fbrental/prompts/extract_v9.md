@@ -8,8 +8,8 @@
 - post_kind："出租"（有房屋／房間／車位／店面要租給人）、"求租"（想找房子的人）、"售屋"（賣屋）、"其他"（廣告、徵才、搬家、問問題、無關內容、沒有文字）
 - region_city：縣市官方名，用「台」不用「臺」（台北市、新北市、桃園市、台中市、台南市、高雄市、新竹市、新竹縣…）。文中沒寫但社團名稱明確限定單一縣市時可用社團推定；社團是「大台北／台北新北」這種跨縣市的，文中又沒線索，就給 null。
 - region_district：行政區官方全名，帶區／鄉／鎮／市（大安區、板橋區、竹北市）。文中寫「西屯」「南屯」這種短名就補全。只有捷運站、路名、商圈、學校時，你確定它在哪個行政區才填，不確定給 null，不要猜。文中並列兩個以上行政區（「中區/北區」、求租列了好幾區）給 null。
-- region_basis："明寫"（文中寫了行政區）、"推定"（由路名、站名、地標、社團推出來）、null
-- total_floor：建物總樓層（整數）。「5/5樓」的後一個 5；沒寫 null。
+- region_basis："明寫"（文中寫了行政區，短名與標籤也算：「新店」「#新店」「大坪林新店」都是明寫新店區）、"推定"（文中沒有行政區名，由路名、站名、地標、社團推出來）、null
+- total_floor：建物總樓層（整數）。「5/5樓」的後一個 5、「五層樓公寓」「共 5 樓」的 5。只寫所在樓層（「公寓 6 樓」「位於 3 樓」「3F」）不是總樓層，給 null；沒寫 null。
 - deposit_months：押金幾個月（可小數），沒寫 null。
 - poster_type："仲介業者"（收仲介費／服務費、公司名、代租代管、帶看專員）、"屋主"（明寫屋主自租、免仲介費的自租）、"房客"（轉租、徵室友、求租者）、null
 - electricity_type：電費怎麼算，值只能是：
@@ -22,6 +22,7 @@
 - electricity_per_kwh：一度幾元（數字）。只有文中寫出金額才填（「一度5元」→ 5、「夏月6非夏月5」→ 填較高的 6）；沒寫金額一律 null，台電計費也給 null。冷氣另外計度的金額也算。
 - closed_at_post：貼文本身已標示租掉或下架時 true（開頭的「（已售出）」「已出租」「已租」「感謝詢問已租出」「SOLD」），否則 false。售屋貼文的已售出也是 true。
 - more_units_unlisted：文中說還有其他房間／多間可選，但沒有逐一列出價格時 true，否則 false。
+- flat_n_bedroom、flat_n_living_room、flat_n_bathroom：出租的是房間（雅房、套房、分租套房）時，房間所在那一整層／整戶的格局，文中有寫才填（「四房兩廳兩衛的公寓，出租其中一間雅房」→ 4,2,2；「三房共用一衛」→ 3,null,1；「整層共 5 間套房」→ 5,null,null）。沒寫、或這篇是整戶出租（格局寫在 unit）、或各房間分屬不同樓層／建物而格局不同，都給 null。
 - units：這篇貼文「現在要出租、而且有標租金」的每一個單位各一筆。
   - 出租：單一物件就是一筆。文中逐一列出多個房間／房號各自的租金（如「1A $13000 / 2D $13500 / 3B $14000」「D房 $14,800、E房 $13,800」「💰25000/26000」）就一個租金一筆。合租貼文裡已經有人住、只是介紹室友的其他房間（「B 雅房／貿易商男生」）不列。但整篇貼文被標成已租出（closed_at_post 為 true，例如開頭的「（已售出）」是臉書的已租出標記）時，照樣列出原本刊登的單位與租金。同一房間寫一個價格區間（「$12000 至 $15000」）而沒有逐間列出時，列最低與最高兩筆，並把 more_units_unlisted 設 true。
   - 隨屋附帶或可加租的車位、機車位不是一筆（「1樓有一個平面車位可租$2500/月」「機車位$300/月」都不要列）；整篇只租車位時才列。管理費、押金、水電、寵物清潔費都不是租金。
@@ -44,17 +45,17 @@
 - monthly_price_twd：這個單位的月租金整數（新台幣）。寫「租補後」的價格不算，要原價。
 - floor_ping：這個單位的坪數（數字），沒寫 null。
 - floor：所在樓層（整數）。「5/5樓」是 5；房號「3B」「3樓-$10000」是 3；沒寫 null。
-- n_bedroom、n_living_room、n_bathroom：明寫格局時才填（2房1廳1衛 → 2,1,1），否則 null。
+- n_bedroom、n_living_room、n_bathroom：這個單位自己的格局，明寫時才填（整戶出租的 2房1廳1衛 → 2,1,1；一房一廳的套房 → 1,1,null），否則 null。出租的是整層裡的一個房間時，整層的格局寫在貼文層的 flat_ 三欄，這裡不要填整層的數字。
 
 原則：文中沒有依據就給 null，不要猜。金額寫法很亂（💰10500、NT$17,888、3F-14000、1.2萬、12K），都要認得。貼文常在開頭重複一次標題與價格（如「NT$17,888 - 110」，後面的數字不是價格）。
 
 
 輸出格式（為了省字，不寫欄位名稱，只照固定順序寫值）：
 {"p": [貼文, 貼文, ...]}
-每篇貼文是 13 個元素的陣列，順序固定：
-[n, post_kind, region_city, region_district, region_basis, total_floor, deposit_months, poster_type, electricity_type, electricity_per_kwh, closed_at_post, more_units_unlisted, units]
+每篇貼文是 16 個元素的陣列，順序固定：
+[n, post_kind, region_city, region_district, region_basis, total_floor, deposit_months, poster_type, electricity_type, electricity_per_kwh, closed_at_post, more_units_unlisted, flat_n_bedroom, flat_n_living_room, flat_n_bathroom, units]
 units 是陣列，每個單位是 9 個元素的陣列，順序固定：
 [unit_label, property_type, private_bathroom, monthly_price_twd, floor_ping, floor, n_bedroom, n_living_room, n_bathroom]
 沒有值的位置寫 null，不能省略、不能少一格；布林寫 true／false；沒有單位時 units 寫 []。
 範例（兩篇，第二篇是求租以外的其他貼文）：
-{"p":[[0,"出租","台北市","萬華區","推定",null,2,"仲介業者","含電",null,false,false,[[null,"獨立套房",true,28500,null,null,null,null,null]]],[1,"其他",null,null,null,null,null,null,null,null,false,false,[]]]}
+{"p":[[0,"出租","台北市","萬華區","推定",null,2,"仲介業者","含電",null,false,false,null,null,null,[[null,"獨立套房",true,28500,null,null,null,null,null]]],[1,"其他",null,null,null,null,null,null,null,null,false,false,null,null,null,[]]]}

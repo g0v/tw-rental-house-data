@@ -48,6 +48,18 @@ Apply 後仍需人工做的事：
 | 回退 | tfvars 翻回 `raw_db_write = "1"` → apply（D6b 後 orchestrate.sh 已刪，排程只能指 flow；flow 出問題用 `--from` 續跑或 run-cloud 跑單一 manage 指令） | image 不需重出 |
 | S5 RDS destroy（2026-09-25） | 已完成。RDS、subnet group、SG 已刪，最後 snapshot＝`twrh-final`（120 GiB）；housekeep 排程關（`enable_housekeep_schedule`）；本機 tfvars `enable_rds = false`；`rds-door.sh` 已退役。task def 仍帶 `TWRH_DB_NAME`／`TWRH_DB_USER`、`TWRH_DB_HOST` 為空（＝連不上，S5 前置驗過），S6 去 Django 時一起拿掉。`twrh-agent` 的 `rds-provision` 刻意無 `rds:Delete*`：destroy 當下臨時加 `DeleteDBInstance`／`CreateDBSnapshot`／`DeleteDBSubnetGroup`（IAM 生效約 1 分鐘），完成即還原 | 隔日早驗收 flow 全綠、task 無 DB 連線錯誤 |
 
+## 臉書租屋日包（fb_daily.tf，2026-12-27）
+
+排程 `twrh-fb-daily` 每天 09:30、14:30 起一個 `twrh-fb` task 跑 `twrhctl fbdaily`：收件、抽取、結果上
+`fbrental/extract/<包名>/`。log 在 `/twrh/crawler` 的 `fb/` 串流。綠燈不出聲；包驗證不過、抽取失敗、
+過中午包還沒到或還沒抽完才發 Slack。
+
+- 模型 API 金鑰在 SSM `/twrh/anthropic-api-key`，人工填，只注入這個 task。
+- 批次狀態與跨日快取在 EFS `/data/artifacts/fbrental/`；task 被中斷，下一次同指令接著做、不重送。
+- 手動補跑：`aws ecs run-task --task-definition twrh-fb …`（網路設定同排程），或本機 `twrhctl fbextract --date …`。
+  自動流程只補最近 3 包，更早的不會自己花錢。
+- 一包要送的文字超過 `TWRH_FB_MAX_TEXTS`（預設 8000，平常不到 2000）整包不送並示警。
+
 ## 刻意不做（見 aws-deployment-plan「刻意避開的費用陷阱」）
 
 NAT Gateway（task 用 public subnet 直接出網）、常駐 EC2、K8s、Multi-AZ RDS。

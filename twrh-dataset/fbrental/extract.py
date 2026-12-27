@@ -6,6 +6,9 @@
   文中「明寫」的（不靠社團名推定）；提示詞或抽取強度變了就是另一個快取檔。
 - Message Batches API：半價、非即時，一批送完等結果；缺漏的再送一輪，最多三輪。
 
+兩道保險（雲上無人看著跑）：要送的相異文字超過 max_texts 就整包不送（平常一天不到兩千；擋的是
+上游出包或格式漂移造成的帳單）；等批次超過 wait_seconds 丟 Pending，下次同指令續跑。
+
 續跑：每輪批次的 id 記在 state 檔，中斷後重跑不重送。state 記了當時的快取命中集合，
 命中集合變了就拒絕續跑（否則批次裡的序號會對到別的貼文）。
 
@@ -24,10 +27,15 @@ from fbrental import schema
 
 MODEL = 'claude-haiku-5-5'
 DEFAULT_EFFORT = 'medium'
-PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'prompts', 'extract_v8.md')
+PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'prompts', 'extract_v9.md')
 POSTS_PER_REQUEST = 10
 MAX_ROUNDS = 3
 POLL_SECONDS = 30
+DEFAULT_MAX_TEXTS = 8000
+
+
+class Pending(Exception):
+    '''批次還沒跑完就到等待上限；已送出的批次記在 state，下次續跑不重送。'''
 
 
 def text_key(text):
@@ -143,11 +151,14 @@ def absorb(message_text, chunk, got, retry_empty=False):
 
 
 def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client=None, log=print,
-        sleep=time.sleep, edited=()):
+        sleep=time.sleep, edited=(), max_texts=DEFAULT_MAX_TEXTS, wait_seconds=None, clock=time.time):
     '''抽取一個資料包。回 summary；結果寫 <out_dir>/posts.jsonl（一則貼文一行）與 summary.json。
 
     source：這次抽取的名字（通常是 pack 日期），快取用它分辨「自己寫的」。
-    edited：刊出後文字被改過的貼文（edited_rows 的輸出），和 raw 一起抽。'''
+    edited：刊出後文字被改過的貼文（edited_rows 的輸出），和 raw 一起抽。
+    max_texts：扣掉快取後要送的相異文字上限，超過丟 RuntimeError（一則都不送）。
+    wait_seconds：等批次的上限（整次 run 合計），超過丟 Pending；None＝一直等。'''
+    started = clock()
     with open(PROMPT_PATH, encoding='utf-8') as f:
         prompt = f.read()
     os.makedirs(out_dir, exist_ok=True)
@@ -178,6 +189,9 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
             json.dump(state, f)
 
     got = dict(hits)
+    if not state['rounds'] and len(items) - len(hits) > max_texts:
+        raise RuntimeError('要送 {} 段文字，超過上限 {}：先確認這包是不是正常的量'.format(
+            len(items) - len(hits), max_texts))
     usage, bad = [], []
     for rnd in range(MAX_ROUNDS):
         todo = [x for x in items if x['tk'] not in got]
@@ -204,6 +218,8 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
             batch = client.messages.batches.retrieve(batch_id)
             if batch.processing_status == 'ended':
                 break
+            if wait_seconds is not None and clock() - started > wait_seconds:
+                raise Pending('batch {} 等了 {} 秒還沒跑完'.format(batch_id, int(clock() - started)))
             sleep(POLL_SECONDS)
         state['rounds'][rnd]['ended'] = time.time()
         save_state()
