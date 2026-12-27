@@ -19,7 +19,7 @@ pyyaml = "^6.0.3"
 pyarrow = ">=21"
 
 
-# 臉書租屋社團的欄位抽取（twrhctl fbextract）才需要；爬蟲 image 不裝。poetry install --with fb
+# 臉書租屋社團的欄位抽取（twrhctl fbextract／fbdaily）才需要；本機 poetry install --with fb，雲上 image 有裝
 [tool.poetry.group.fb]
 optional = true
 

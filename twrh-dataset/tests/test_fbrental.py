@@ -99,7 +99,7 @@ class UnitKeyTests(unittest.TestCase):
 
 
 def post_array(n, price, label=None, basis='明寫'):
-    return [n, '出租', '台北市', '大安區', basis, None, 2, '屋主', None, None, False, False,
+    return [n, '出租', '台北市', '大安區', basis, None, 2, '屋主', None, None, False, False, None, None, None,
             [[label, '套房', True, price, 8, 3, None, None, None]]]
 
 
@@ -154,7 +154,7 @@ class ExtractTests(unittest.TestCase):
     def test_decode_rejects_bad_rows(self):
         self.assertEqual(schema.decode(post_array(0, 8000))['units'][0]['monthly_price_twd'], 8000)
         for mutate in (lambda r: r.pop(), lambda r: r.__setitem__(1, '出售'),
-                       lambda r: r.__setitem__(10, None), lambda r: r[12][0].pop()):
+                       lambda r: r.__setitem__(10, None), lambda r: r[-1][0].pop()):
             row = post_array(0, 8000)
             mutate(row)
             with self.assertRaises(ValueError):
@@ -193,7 +193,7 @@ class ExtractTests(unittest.TestCase):
 
     def test_rental_without_units_is_retried_then_accepted(self):
         empty = post_array(0, 8000)
-        empty[12] = []
+        empty[-1] = []
         chunk = [{'tk': 'k1'}]
         got = {}
         self.assertEqual(len(extract.absorb(json.dumps({'p': [empty]}), chunk, got, retry_empty=True)), 1)
@@ -201,7 +201,7 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(extract.absorb(json.dumps({'p': [empty]}), chunk, got), [])
         self.assertEqual(got['k1']['units'], [])
         listed_elsewhere = post_array(0, 8000)
-        listed_elsewhere[12], listed_elsewhere[11] = [], True
+        listed_elsewhere[-1], listed_elsewhere[11] = [], True
         got = {}
         self.assertEqual(extract.absorb(json.dumps({'p': [listed_elsewhere]}), chunk, got, retry_empty=True), [])
 
@@ -239,3 +239,43 @@ class ExtractTests(unittest.TestCase):
         again.messages.batches.created = first.messages.batches.created   # 同一批次還查得到
         self.run_extract(rows, 'd1', again, cache=False)
         self.assertEqual(len(again.messages.batches.created), 1)
+
+
+class GuardTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_too_many_texts_sends_nothing(self):
+        client = FakeClient()
+        with self.assertRaises(RuntimeError):
+            extract.run([raw_row('1', '套房 8000'), raw_row('2', '雅房 5000')], os.path.join(self.tmp.name, 'd1'),
+                        'd1', client=client, log=lambda *_: None, max_texts=1)
+        self.assertEqual(client.messages.batches.created, [])
+
+    def test_wait_limit_then_resume(self):
+        client = FakeClient()
+        batches = client.messages.batches
+        batches.retrieve = lambda batch_id: type('B', (), {'processing_status': 'in_progress'})()
+        ticks = iter(range(0, 100000, 100))
+        out = os.path.join(self.tmp.name, 'd1')
+        kwargs = dict(client=client, log=lambda *_: None, sleep=lambda _: None)
+        with self.assertRaises(extract.Pending):
+            extract.run([raw_row('1', '套房 8000')], out, 'd1', wait_seconds=250, clock=lambda: next(ticks),
+                        **kwargs)
+        batches.retrieve = lambda batch_id: type('B', (), {'processing_status': 'ended'})()
+        summary = extract.run([raw_row('1', '套房 8000')], out, 'd1', wait_seconds=250, **kwargs)
+        self.assertEqual(len(batches.created), 1)
+        self.assertEqual(summary['missing_posts'], [])
+
+
+class DailyTests(unittest.TestCase):
+
+    def test_pending_packs(self):
+        from twrhctl.commands import fbdaily
+        archived = {'2026-12-24.zip': 1, '2026-12-25.zip': 1, '2026-12-26.zip': 1, '2026-12-27.zip': 1,
+                    '2026-12-27.r2.zip': 1, 'notes.txt': 1}
+        extracted = {'2026-12-26/summary.json': 1, '2026-12-27/posts.jsonl': 1}
+        self.assertEqual(fbdaily.pending_packs(archived, extracted), ['2026-12-27', '2026-12-27.r2'])
+        self.assertEqual(fbdaily.pending_packs({}, {}), [])

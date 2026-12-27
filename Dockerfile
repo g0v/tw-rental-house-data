@@ -22,7 +22,8 @@ WORKDIR /app/twrh-dataset
 
 # 相依先裝、source 後放，讓 code 改動不用重裝相依層
 COPY twrh-dataset/pyproject.toml twrh-dataset/poetry.lock ./
-RUN poetry install --only main --no-root --no-interaction
+# fb 群組＝臉書日包抽取用的模型 SDK（twrhctl fbdaily；同一顆 image、獨立的 task）
+RUN poetry install --only main,fb --no-root --no-interaction
 
 COPY twrh-dataset/ ./
 # 容器內沒有 gitignored 的個人設定檔，一律用 env-driven 的 sample

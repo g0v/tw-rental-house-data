@@ -104,7 +104,8 @@ resource "aws_efs_mount_target" "shared" {
 resource "aws_ssm_parameter" "secrets" {
   # github-deploy-key：publisher 雲化（2026-09-05）——publish.sh 步驟 5 以此 clone／push
   # db-password 已移除（2026-10-04：RDS 與 twrh-final 快照皆刪、task def 不再引用）
-  for_each = toset(["slack-webhook", "sentry-dsn", "github-deploy-key"])
+  # anthropic-api-key：臉書日包抽取（fb_daily.tf），只注入 twrh-fb task
+  for_each = toset(["slack-webhook", "sentry-dsn", "github-deploy-key", "anthropic-api-key"])
   name     = "/twrh/${each.value}"
   type     = "SecureString"
   value    = "CHANGEME"
