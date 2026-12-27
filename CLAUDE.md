@@ -80,6 +80,7 @@ poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh �
 poetry run python -m twrhctl fbingest [--dry-run]  # 臉書租屋社團日包（上游代理人每天丟進 incoming/fb-rental/）：驗過才複製到 raw/fb-rental/<date>.zip，不覆寫
 poetry run python -m twrhctl fbextract --date …    # 日包貼文 → 結構化欄位（Haiku、Batches API、跨日快取；需 ANTHROPIC_API_KEY 與 `poetry install --with fb`）；
 poetry run python -m twrhctl fbdaily [--dry-run]   # 雲上無人值守版（排程 09:30／14:30，task 家族 twrh-fb）：fbingest → 最近 3 包沒抽的抽取 → 結果上 fbrental/extract/<包名>/；綠燈不出聲，出事才 Slack
+poetry run python -m twrhctl fbcost [--by daily|weekly|monthly]   # 抽取花費表（估算）：讀 fbrental/extract/*/summary.json 的用量與 cost_usd
                                                  #   heat 裡文字被改過的舊貼文一起重抽（edited=true）；臉書的「（無法提供）」前綴記成 listing_unavailable
 
 # 離線／重放工具

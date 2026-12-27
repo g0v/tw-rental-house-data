@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from fbrental import extract, pack, schema, units
+from fbrental import cost, extract, pack, schema, units
 
 DATE = '2026-12-27'
 
@@ -279,3 +279,21 @@ class DailyTests(unittest.TestCase):
         extracted = {'2026-12-26/summary.json': 1, '2026-12-27/posts.jsonl': 1}
         self.assertEqual(fbdaily.pending_packs(archived, extracted), ['2026-12-27', '2026-12-27.r2'])
         self.assertEqual(fbdaily.pending_packs({}, {}), [])
+
+
+class CostTests(unittest.TestCase):
+
+    def test_estimate(self):
+        usage = {'input_tokens': 1000000, 'cache_read_input_tokens': 1000000,
+                 'cache_creation_input_tokens': 1000000, 'output_tokens': 1000000}
+        self.assertEqual(cost.estimate('claude-haiku-5-5', usage), round((0.1 + 0.01 + 0.125 + 0.5) / 2, 4))
+        self.assertIsNone(cost.estimate('unknown', usage))
+
+    def test_rollup(self):
+        tables = cost.rollup([('2026-12-27', {'cost_usd': 0.3, 'distinct_texts': 10, 'cache_hits': 4}),
+                              ('2026-12-28', {'cost_usd': 0.2, 'distinct_texts': 5, 'cache_hits': 0}),
+                              ('2026-12-28.r2', {'model': 'claude-haiku-5-5', 'usage': {'output_tokens': 400000}})])
+        self.assertEqual([r[0] for r in tables['daily']], ['2026-12-27', '2026-12-28'])
+        self.assertEqual(tables['daily'][1], ('2026-12-28', 2, 5, 5, 0.3))
+        self.assertEqual([(r[0], r[4]) for r in tables['weekly']], [('2026-W52', 0.3), ('2026-W53', 0.3)])
+        self.assertEqual(tables['monthly'], [('2026-12', 3, 15, 11, 0.6)])
