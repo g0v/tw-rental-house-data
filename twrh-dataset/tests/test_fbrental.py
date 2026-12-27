@@ -1,0 +1,241 @@
+'''fbrental：每日包驗證、貼文內編號、抽取（假的 batch client）。'''
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+
+from fbrental import extract, pack, schema, units
+
+DATE = '2026-12-27'
+
+
+def raw_row(post_id, text, group='台北租屋', **extra):
+    row = {'post_id': post_id, 'group_id': 'g1', 'group_name': group, 'posted_at': DATE + 'T10:00:00+08:00',
+           'permalink': 'https://www.facebook.com/groups/g1/posts/{}/'.format(post_id),
+           'author_id': 'a1', 'text': text}
+    row.update(extra)
+    return row
+
+
+def make_pack(path, rows, date=DATE, revision=1, tamper=None, schema_version=2):
+    body = ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows).encode('utf-8')
+    manifest = {'schema_version': schema_version, 'pack_date': date, 'revision': revision,
+                'groups': [{'group_id': 'g1'}], 'late_posts': {'count': 0},
+                'files': [{'path': 'fb-rental-raw/{}.jsonl'.format(date), 'rows': len(rows),
+                           'sha256': hashlib.sha256(body).hexdigest()}]}
+    if tamper:
+        tamper(manifest)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps(manifest))
+        z.writestr('fb-rental-raw/{}.jsonl'.format(date), body)
+
+
+class PackTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, 'fb-rental-{}.zip'.format(DATE))
+
+    def test_parse_name(self):
+        self.assertEqual(pack.parse_name('fb-rental-2026-12-27.zip'), ('2026-12-27', 1))
+        self.assertEqual(pack.parse_name('fb-rental-2026-12-27.r2.zip'), ('2026-12-27', 2))
+        for bad in ('fb-rental-2026-12-27.r1.zip', 'fb-rental-20261227.zip', 'x.zip',
+                    'fb-rental-2026-12-27.zip.tmp'):
+            self.assertIsNone(pack.parse_name(bad), bad)
+        self.assertEqual(pack.archive_name('2026-12-27', 1), '2026-12-27.zip')
+        self.assertEqual(pack.archive_name('2026-12-27', 3), '2026-12-27.r3.zip')
+
+    def test_good_pack(self):
+        make_pack(self.path, [raw_row('1', '套房 8000'), raw_row('2', ''), raw_row('3', None)])
+        report, errors = pack.validate(self.path, expect_date=DATE, expect_revision=1)
+        self.assertEqual(errors, [])
+        self.assertEqual((report['raw_rows'], report['raw_no_text']), (3, 2))
+
+    def test_rejects(self):
+        cases = {
+            'sha256': dict(rows=[raw_row('1', 'a')], tamper=lambda m: m['files'][0].update(sha256='0' * 64)),
+            '列數': dict(rows=[raw_row('1', 'a')], tamper=lambda m: m['files'][0].update(rows=9)),
+            'post_id 重複': dict(rows=[raw_row('1', 'a'), raw_row('1', 'b')]),
+            '缺欄位': dict(rows=[{'post_id': '1', 'text': 'a'}]),
+            'schema_version': dict(rows=[raw_row('1', 'a')], schema_version=1),
+            '與檔名': dict(rows=[raw_row('1', 'a')], date='2026-12-26'),
+        }
+        for needle, kwargs in cases.items():
+            make_pack(self.path, **kwargs)
+            _, errors = pack.validate(self.path, expect_date=DATE, expect_revision=1)
+            self.assertTrue(errors and needle in errors[0], (needle, errors))
+
+    def test_overlap_with_earlier_packs(self):
+        make_pack(self.path, [raw_row('1', 'a'), raw_row('2', 'b')])
+        _, errors = pack.validate(self.path, known_post_ids={'2', '9'})
+        self.assertIn('已在先前的包出現過', errors[0])
+
+    def test_not_a_zip(self):
+        with open(self.path, 'w') as f:
+            f.write('nope')
+        self.assertEqual(pack.validate(self.path)[1], ['不是合法的 zip'])
+
+
+class UnitKeyTests(unittest.TestCase):
+
+    def keys(self, *labels):
+        return units.unit_keys([{'unit_label': label} for label in labels])
+
+    def test_labels_and_ordinals(self):
+        self.assertEqual(self.keys('3B', ' Room C ', 'Ａ'), ['3B', 'RoomC', 'A'])
+        self.assertEqual(self.keys(None), ['#1'])
+        self.assertEqual(self.keys(None, None, ''), ['#1', '#2', '#3'])
+        # 部分有房號：沒房號的用它在貼文裡的位置，刪掉別間不影響有房號的
+        self.assertEqual(self.keys('樓中樓', None), ['樓中樓', '#2'])
+
+    def test_duplicate_labels(self):
+        self.assertEqual(self.keys('2樓', '2樓', '1樓', '2樓'), ['2樓', '2樓~2', '1樓', '2樓~3'])
+
+    def test_house_id(self):
+        self.assertEqual(units.house_id('295742', '3B'), '295742-3B')
+
+
+def post_array(n, price, label=None, basis='明寫'):
+    return [n, '出租', '台北市', '大安區', basis, None, 2, '屋主', None, None, False, False,
+            [[label, '套房', True, price, 8, 3, None, None, None]]]
+
+
+class FakeBatches:
+    '''照請求內容回覆；drop 指定的文字第一輪不回（測第二輪補送）。'''
+
+    def __init__(self, drop_once=()):
+        self.created = []
+        self.drop_once = set(drop_once)
+
+    def create(self, requests):
+        self.created.append(requests)
+        return type('B', (), {'id': 'batch{}'.format(len(self.created))})()
+
+    def retrieve(self, batch_id):
+        return type('B', (), {'processing_status': 'ended'})()
+
+    def results(self, batch_id):
+        for request in self.created[int(batch_id[5:]) - 1]:
+            posts = json.loads(request['params']['messages'][0]['content'])
+            rows = []
+            for p in posts:
+                if p['text'] in self.drop_once:
+                    self.drop_once.discard(p['text'])
+                    continue
+                rows.append(post_array(p['n'], int(p['text'].split()[-1])))
+            usage = type('U', (), {'to_dict': lambda self: {'input_tokens': 10, 'output_tokens': 5}})()
+            message = type('M', (), {'usage': usage, 'stop_reason': 'end_turn', 'content': [
+                type('C', (), {'type': 'text', 'text': json.dumps({'p': rows})})()]})()
+            yield type('R', (), {'custom_id': request['custom_id'],
+                                 'result': type('X', (), {'type': 'succeeded', 'message': message})()})()
+
+
+class FakeClient:
+    def __init__(self, **kwargs):
+        self.messages = type('Msgs', (), {'batches': FakeBatches(**kwargs)})()
+
+
+class ExtractTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_extract(self, rows, name, client, cache=True):
+        out = os.path.join(self.tmp.name, name)
+        summary = extract.run(rows, out, name, cache_dir=os.path.join(self.tmp.name, 'cache') if cache else None,
+                              client=client, log=lambda *_: None, sleep=lambda _: None)
+        with open(os.path.join(out, 'posts.jsonl'), encoding='utf-8') as f:
+            return summary, {r['post_id']: r for r in map(json.loads, f)}
+
+    def test_decode_rejects_bad_rows(self):
+        self.assertEqual(schema.decode(post_array(0, 8000))['units'][0]['monthly_price_twd'], 8000)
+        for mutate in (lambda r: r.pop(), lambda r: r.__setitem__(1, '出售'),
+                       lambda r: r.__setitem__(10, None), lambda r: r[12][0].pop()):
+            row = post_array(0, 8000)
+            mutate(row)
+            with self.assertRaises(ValueError):
+                schema.decode(row)
+
+    def test_same_text_extracted_once_and_applied_to_every_post(self):
+        rows = [raw_row('1', '套房 8000', group='甲'), raw_row('2', '套房 8000', group='乙'),
+                raw_row('3', '雅房 5000'), raw_row('4', '')]
+        client = FakeClient()
+        summary, posts = self.run_extract(rows, 'd1', client)
+        sent = json.loads(client.messages.batches.created[0][0]['params']['messages'][0]['content'])
+        self.assertEqual([(p['group'], p['text']) for p in sent], [('甲、乙', '套房 8000'), ('台北租屋', '雅房 5000')])
+        self.assertEqual(sorted(posts), ['1', '2', '3'])
+        self.assertEqual(posts['2']['units'][0]['monthly_price_twd'], 8000)
+        self.assertEqual((summary['distinct_texts'], summary['cache_hits'], summary['missing_posts']), (2, 0, []))
+
+    def test_edited_posts_and_unavailable_marker(self):
+        heat = [{'post_id': '9', 'group_name': '甲', 'text_if_changed': '（無法提供） 套房 8000'},
+                {'post_id': '8', 'group_name': '甲', 'text_if_changed': '雅房 4500'},
+                {'post_id': '7', 'group_name': '甲', 'text_if_changed': None}]
+        rows = [raw_row('1', '套房 8000', group='甲'), raw_row('2', '(無法提供) 雅房 5000')]
+        client = FakeClient()
+        out = os.path.join(self.tmp.name, 'd1')
+        summary = extract.run(rows, out, 'd1', client=client, log=lambda *_: None, sleep=lambda _: None,
+                              edited=list(extract.edited_rows(heat)))
+        with open(os.path.join(out, 'posts.jsonl'), encoding='utf-8') as f:
+            posts = {r['post_id']: r for r in map(json.loads, f)}
+        sent = json.loads(client.messages.batches.created[0][0]['params']['messages'][0]['content'])
+        # 前綴不送給模型；去掉前綴後和原文相同的只抽一次
+        self.assertEqual([p['text'] for p in sent], ['套房 8000', '雅房 5000', '雅房 4500'])
+        self.assertEqual(sorted(posts), ['1', '2', '8', '9'])
+        self.assertEqual([(p, posts[p]['edited'], posts[p]['listing_unavailable']) for p in sorted(posts)],
+                         [('1', False, False), ('2', False, True), ('8', True, False), ('9', True, True)])
+        self.assertEqual(posts['8']['units'][0]['monthly_price_twd'], 4500)
+        self.assertEqual((summary['edited_posts'], summary['listing_unavailable']), (2, 2))
+
+    def test_rental_without_units_is_retried_then_accepted(self):
+        empty = post_array(0, 8000)
+        empty[12] = []
+        chunk = [{'tk': 'k1'}]
+        got = {}
+        self.assertEqual(len(extract.absorb(json.dumps({'p': [empty]}), chunk, got, retry_empty=True)), 1)
+        self.assertEqual(got, {})
+        self.assertEqual(extract.absorb(json.dumps({'p': [empty]}), chunk, got), [])
+        self.assertEqual(got['k1']['units'], [])
+        listed_elsewhere = post_array(0, 8000)
+        listed_elsewhere[12], listed_elsewhere[11] = [], True
+        got = {}
+        self.assertEqual(extract.absorb(json.dumps({'p': [listed_elsewhere]}), chunk, got, retry_empty=True), [])
+
+    def test_missing_rows_are_resent(self):
+        client = FakeClient(drop_once=['雅房 5000'])
+        summary, posts = self.run_extract([raw_row('1', '套房 8000'), raw_row('3', '雅房 5000')], 'd1', client)
+        self.assertEqual(len(client.messages.batches.created), 2)
+        self.assertEqual(len(client.messages.batches.created[1]), 1)
+        self.assertEqual(sorted(posts), ['1', '3'])
+
+    def test_cross_day_cache(self):
+        self.run_extract([raw_row('1', '套房 8000', group='甲')], 'd1', FakeClient())
+        client = FakeClient()
+        # 同文字、社團不同：當初地區是「明寫」所以沿用；新文字照送
+        summary, posts = self.run_extract([raw_row('5', '套房 8000', group='乙'), raw_row('6', '雅房 5000')],
+                                          'd2', client)
+        self.assertEqual(summary['cache_hits'], 1)
+        sent = json.loads(client.messages.batches.created[0][0]['params']['messages'][0]['content'])
+        self.assertEqual([p['text'] for p in sent], ['雅房 5000'])
+        self.assertEqual(posts['5']['units'][0]['monthly_price_twd'], 8000)
+
+    def test_cache_miss_when_region_was_inferred_from_other_groups(self):
+        entry = {'tk': extract.text_key('套房 8000'), 'groups': ['甲'], 'src': 'd1',
+                 'd': {'region_basis': '推定'}}
+        item = {'tk': entry['tk'], 'text': '套房 8000', 'groups': ['乙']}
+        self.assertEqual(extract.cache_hits([item], {entry['tk']: entry}), {})
+        item['groups'] = ['甲']
+        self.assertEqual(len(extract.cache_hits([item], {entry['tk']: entry})), 1)
+
+    def test_resume_does_not_resubmit(self):
+        rows = [raw_row('1', '套房 8000')]
+        first = FakeClient()
+        self.run_extract(rows, 'd1', first, cache=False)
+        again = FakeClient()
+        again.messages.batches.created = first.messages.batches.created   # 同一批次還查得到
+        self.run_extract(rows, 'd1', again, cache=False)
+        self.assertEqual(len(again.messages.batches.created), 1)
