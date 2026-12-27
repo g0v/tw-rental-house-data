@@ -23,7 +23,7 @@ import os
 import re
 import time
 
-from fbrental import schema
+from fbrental import cost, schema
 
 MODEL = 'claude-haiku-5-5'
 DEFAULT_EFFORT = 'medium'
@@ -268,10 +268,11 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
         'posts_with_text': len(post_index), 'edited_posts': n_edited, 'listing_unavailable': n_unavailable,
         'distinct_texts': len(items), 'cache_hits': len(hits),
         'extracted_texts': len(got), 'missing_posts': missing, 'bad': bad,
-        'requests': len(usage), 'usage': totals, 'rounds': state['rounds'],
+        'requests': len(usage), 'usage': totals, 'cost_usd': cost.estimate(MODEL, totals),
+        'rounds': state['rounds'],
     }
     with open(os.path.join(out_dir, 'summary.json'), 'w', encoding='utf-8') as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
-    log('文字 {}/{} 快取 {} 缺 {} 則 格式錯 {} 請求 {}'.format(
-        len(got), len(items), len(hits), len(missing), len(bad), len(usage)))
+    log('文字 {}/{} 快取 {} 缺 {} 則 格式錯 {} 請求 {} 估計花費 US${}'.format(
+        len(got), len(items), len(hits), len(missing), len(bad), len(usage), summary['cost_usd']))
     return summary
