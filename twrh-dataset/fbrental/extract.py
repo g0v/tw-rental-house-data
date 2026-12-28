@@ -134,6 +134,7 @@ def absorb(message_text, chunk, got, retry_empty=False):
     bad = []
     rows = json.loads(message_text)['p']
     for row in rows:
+        tk = row_text_key(row, chunk)
         try:
             decoded = schema.decode(row)
             n = decoded.pop('n')
@@ -146,8 +147,23 @@ def absorb(message_text, chunk, got, retry_empty=False):
                 raise ValueError('出租但沒有單位 n={}'.format(n))
             got[chunk[n]['tk']] = decoded
         except (ValueError, TypeError, KeyError) as e:
-            bad.append(str(e)[:120])
+            bad.append(str(e)[:120] + (' tk={}'.format(tk) if tk else ''))
     return bad
+
+
+def row_text_key(row, chunk):
+    '''格式不對的列是哪段文字：只用來在 bad 裡留線索，序號寫成字串（"0"）也認。認不出回 None。'''
+    try:
+        n = int(row[0])
+    except (ValueError, TypeError, IndexError, KeyError):
+        return None
+    return chunk[n]['tk'] if 0 <= n < len(chunk) else None
+
+
+def bad_posts(bad, post_index):
+    '''bad 裡提到的文字鍵 → 用到那段文字的貼文編號（summary.json 的 bad_posts）。'''
+    keys = {entry.rsplit(' tk=', 1)[1] for entry in bad if ' tk=' in entry}
+    return {key: sorted(pid for pid, k in post_index.items() if k == key) for key in sorted(keys)}
 
 
 def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client=None, log=print,
@@ -268,6 +284,7 @@ def run(raw_rows, out_dir, source, cache_dir=None, effort=DEFAULT_EFFORT, client
         'posts_with_text': len(post_index), 'edited_posts': n_edited, 'listing_unavailable': n_unavailable,
         'distinct_texts': len(items), 'cache_hits': len(hits),
         'extracted_texts': len(got), 'missing_posts': missing, 'bad': bad,
+        'bad_posts': bad_posts(bad, post_index),
         'requests': len(usage), 'usage': totals, 'cost_usd': cost.estimate(MODEL, totals),
         'rounds': state['rounds'],
     }
