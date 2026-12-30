@@ -163,29 +163,41 @@ def get_house_pattern(response):
     if len(breadcrumb) >= 3:
         real_property_type = breadcrumb[2]
 
-    # list of item_list per property_type
-    # 車位 - floor_ping, 戶外廣場, 平面式, 最短租期
-    # 整層住家 - x房x衛x廳, floor_ping, floor, building_type
-    # else - <proper_type>, floor_ping, floor, building_type
-
-    items = {}
-
     if real_property_type == '車位':
-        items['property_type'] = '車位'
+        # 車位 - floor_ping, 戶外廣場, 平面式, 最短租期
+        items = {'property_type': '車位'}
     else:
-        if len(item_list) >= 1:
-            items['property_type'] = item_list[0]
-        if len(item_list) >= 4:
-            items['floor_ping'] = item_list[1]
-            items['floor'] = item_list[2]
-            items['building_type'] = item_list[3]
-        elif len(item_list) >= 2:
-            items['building_type'] = item_list[1]
+        items = read_pattern_items(item_list)
 
     return {
         'tags': tag_list,
         **items
     }
+
+PATTERN_PING = re.compile(r'^[\d.,]+坪$')
+# 11F/14F、B1/36F、頂層加蓋/4F、整棟/2F、1F~3F/3F
+PATTERN_FLOOR = re.compile(r'^(.+/\d+F|B?\d+F(~\d+F)?)$')
+
+def read_pattern_items(item_list):
+    '''
+    .pattern 通常是「格局或物件類型、坪數、樓層/總樓層、建物類型」四項，但屋主沒填的
+    項目 591 直接不顯示（例如只有「37坪、10F/10F」），所以坪數與樓層看內容認，
+    不看位置；剩下的，出現在坪數／樓層之前的是格局或物件類型，之後的是建物類型。
+    '''
+    items = {}
+    seen_measure = False
+    for item in item_list:
+        if PATTERN_PING.match(item):
+            items.setdefault('floor_ping', item)
+            seen_measure = True
+        elif PATTERN_FLOOR.match(item):
+            items.setdefault('floor', item)
+            seen_measure = True
+        elif not seen_measure and 'property_type' not in items:
+            items['property_type'] = item
+        else:
+            items.setdefault('building_type', item)
+    return items
 
 def get_house_price(response):
     '''

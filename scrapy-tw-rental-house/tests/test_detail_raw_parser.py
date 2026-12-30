@@ -259,3 +259,31 @@ def test_read_the_photo_list_from_the_album():
 def test_no_album_means_no_images_key(fixture):
     # the scrubbed fixtures carry no album; the key must stay absent, not empty
     assert 'images' not in parse(fixture)
+
+
+@pytest.mark.parametrize('item_list, expected', [
+    (
+        ['1房1廳1衛', '15.19坪', '11F/14F', '電梯大樓'],
+        {'property_type': '1房1廳1衛', 'floor_ping': '15.19坪',
+         'floor': '11F/14F', 'building_type': '電梯大樓'},
+    ),
+    # 591 leaves out what the owner didn't fill: no room pattern, no building type
+    (['37坪', '10F/10F'], {'floor_ping': '37坪', 'floor': '10F/10F'}),
+    (
+        ['37坪', '10F/10F', '電梯大樓'],
+        {'floor_ping': '37坪', 'floor': '10F/10F', 'building_type': '電梯大樓'},
+    ),
+    (
+        ['獨立套房', '8坪', '頂層加蓋/4F'],
+        {'property_type': '獨立套房', 'floor_ping': '8坪', 'floor': '頂層加蓋/4F'},
+    ),
+    (
+        ['雅房', '1,200坪', 'B1/36F', '公寓'],
+        {'property_type': '雅房', 'floor_ping': '1,200坪',
+         'floor': 'B1/36F', 'building_type': '公寓'},
+    ),
+    (['雅房', '公寓'], {'property_type': '雅房', 'building_type': '公寓'}),
+    ([], {}),
+])
+def test_read_pattern_items_by_content_not_position(item_list, expected):
+    assert parser.read_pattern_items(item_list) == expected
