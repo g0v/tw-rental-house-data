@@ -205,6 +205,19 @@ class ExtractTests(unittest.TestCase):
         got = {}
         self.assertEqual(extract.absorb(json.dumps({'p': [listed_elsewhere]}), chunk, got, retry_empty=True), [])
 
+    def test_bad_row_records_text_key_and_posts(self):
+        typo = post_array(1, 8000)
+        typo[1] = '求郁'
+        string_n = post_array(0, 5000)
+        string_n[0] = '0'
+        chunk = [{'tk': 'k0'}, {'tk': 'k1'}]
+        got = {}
+        bad = extract.absorb(json.dumps({'p': [typo, string_n, ['x']]}), chunk, got)
+        self.assertEqual(got, {})
+        self.assertEqual([b.rsplit(' tk=', 1)[1] if ' tk=' in b else None for b in bad], ['k1', 'k0', None])
+        self.assertEqual(extract.bad_posts(bad, {'7': 'k1', '3': 'k1', '5': 'k0', '9': 'k9'}),
+                         {'k0': ['5'], 'k1': ['3', '7']})
+
     def test_missing_rows_are_resent(self):
         client = FakeClient(drop_once=['雅房 5000'])
         summary, posts = self.run_extract([raw_row('1', '套房 8000'), raw_row('3', '雅房 5000')], 'd1', client)
