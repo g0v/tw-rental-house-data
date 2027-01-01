@@ -1,0 +1,168 @@
+'''唯讀查詢引擎。
+
+安全邊界在這裡，不靠提示詞：
+- 只接受單一句 SELECT（或 EXPLAIN）；
+- view 建好後關掉外部存取、鎖住設定——之後只讀得到 root 底下的檔案，讀不到本機其他檔案、
+  環境變數或別的網址，也不能再載入 extension；
+- 每次查詢有時間、列數、輸出大小上限。
+'''
+import datetime
+import decimal
+import threading
+import time
+
+import duckdb
+
+from . import catalog
+
+ALLOWED_STATEMENTS = {duckdb.StatementType.SELECT, duckdb.StatementType.EXPLAIN}
+
+
+class QueryError(Exception):
+    '''查詢被拒絕或失敗；訊息會原樣回給分析員。'''
+
+
+def _plain(value, max_cell):
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, decimal.Decimal):
+        return float(value)
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_plain(v, max_cell) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _plain(v, max_cell) for k, v in value.items()}
+    if isinstance(value, (bytes, bytearray)):
+        value = value.hex()
+    text = str(value)
+    if len(text) > max_cell:
+        return text[:max_cell] + f'…（截斷，原長 {len(text)}）'
+    return text
+
+
+class Engine:
+    def __init__(self, root, codes_dir, *, s3_region=None, max_rows=200, hard_max_rows=2000,
+                 timeout=60, max_cell=4000, max_chars=80000, memory_limit='2GB', threads=2):
+        self.root = root.rstrip('/')
+        self.codes_dir = codes_dir
+        self.s3_region = s3_region
+        self.max_rows = max_rows
+        self.hard_max_rows = hard_max_rows
+        self.timeout = timeout
+        self.max_cell = max_cell
+        self.max_chars = max_chars
+        self.memory_limit = memory_limit
+        self.threads = threads
+        self.con = None
+        self.tables = {}      # 表名 → 說明
+        self.missing = {}     # 表名 → 為什麼沒有
+
+    @property
+    def is_s3(self):
+        return self.root.startswith('s3://')
+
+    def open(self):
+        con = duckdb.connect(config={'threads': self.threads, 'memory_limit': self.memory_limit})
+        if self.is_s3:
+            con.execute('load httpfs')
+            region = f", region '{self.s3_region}'" if self.s3_region else ''
+            con.execute(f'create secret (type s3, provider credential_chain{region})')
+        con.execute(f"set allowed_directories = ['{self.root}/']")
+
+        def has(pattern):
+            return bool(pattern) and con.execute(
+                'select count(*) from glob(?)', [pattern]).fetchone()[0] > 0
+
+        for table, path, zh in catalog.code_files(self.codes_dir):
+            con.execute(f"create table {table} as select * from read_csv('{path}', header = true)")
+            self.tables[table] = f'編碼表：{zh}（編碼 → 代表的意思）。'
+
+        con.execute('create table _excluded (kind varchar, value varchar)')
+        excl = catalog.exclusions_path(self.root)
+        if has(excl):
+            con.execute(f'''insert into _excluded
+                select kind, cast(value as varchar)
+                  from read_csv('{excl}', header = true, all_varchar = true)''')
+
+        latest = con.execute(
+            'select max(file) from glob(?)',
+            [f'{self.root}/latest/{catalog.VENDOR}/daily/*.parquet']).fetchone()[0]
+        for name, pattern, sql, doc in catalog.views(self.root, latest):
+            if sql is None or not has(pattern):
+                self.missing[name] = '資料不存在'
+                continue
+            con.execute(f'create view {name} as {sql}')
+            self.tables[name] = doc
+
+        con.execute("set TimeZone = 'Asia/Taipei'")   # 時間一律以台北時間呈現
+        con.execute('set enable_external_access = false')
+        con.execute('set lock_configuration = true')
+        self.con = con
+        return self
+
+    def _check(self, sql):
+        try:
+            statements = self.con.extract_statements(sql)
+        except duckdb.Error as e:
+            raise QueryError(f'SQL 解析失敗：{e}') from e
+        if len(statements) != 1:
+            raise QueryError('一次只能跑一句 SQL。')
+        if statements[0].type not in ALLOWED_STATEMENTS:
+            raise QueryError('只能跑 SELECT（或 EXPLAIN）。')
+        return statements[0]
+
+    def run(self, sql, max_rows=None):
+        '''回 {columns, rows, row_count, truncated, elapsed_ms}。'''
+        self._check(sql)
+        limit = min(int(max_rows or self.max_rows), self.hard_max_rows)
+        cur = self.con.cursor()
+        timed_out = threading.Event()
+
+        def stop():
+            timed_out.set()
+            cur.interrupt()
+
+        timer = threading.Timer(self.timeout, stop)
+        started = time.time()
+        timer.start()
+        try:
+            cur.execute(sql)
+            columns = [d[0] for d in cur.description or []]
+            fetched = cur.fetchmany(limit + 1)
+        except duckdb.Error as e:
+            if timed_out.is_set():
+                raise QueryError(f'查詢超過 {self.timeout} 秒被中止。請縮小範圍'
+                                 '（例如加 snapshot_date 條件、少選幾欄）。') from e
+            raise QueryError(str(e)) from e
+        finally:
+            timer.cancel()
+            cur.close()
+
+        truncated = len(fetched) > limit
+        rows, size = [], 0
+        for row in fetched[:limit]:
+            plain = [_plain(v, self.max_cell) for v in row]
+            size += sum(len(str(v)) for v in plain)
+            if size > self.max_chars:
+                truncated = True
+                break
+            rows.append(plain)
+        return {
+            'columns': columns,
+            'rows': rows,
+            'row_count': len(rows),
+            'truncated': truncated,
+            'elapsed_ms': int((time.time() - started) * 1000),
+        }
+
+    def describe(self, table=None):
+        '''不給表名＝列出所有表與說明；給表名＝這張表的欄位與型別。'''
+        if table is None:
+            return {'tables': [{'name': n, 'about': d} for n, d in self.tables.items()],
+                    'unavailable': self.missing}
+        if table not in self.tables:
+            raise QueryError(f'沒有這張表：{table}')
+        cols = self.con.execute(f'describe {table}').fetchall()
+        return {'name': table, 'about': self.tables[table],
+                'columns': [{'name': c[0], 'type': c[1]} for c in cols]}
