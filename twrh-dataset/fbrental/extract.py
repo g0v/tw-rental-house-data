@@ -27,7 +27,7 @@ from fbrental import cost, schema
 
 MODEL = 'claude-haiku-5-5'
 DEFAULT_EFFORT = 'medium'
-PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'prompts', 'extract_v9.md')
+PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'prompts', 'extract_v10.md')
 POSTS_PER_REQUEST = 10
 MAX_ROUNDS = 3
 POLL_SECONDS = 30

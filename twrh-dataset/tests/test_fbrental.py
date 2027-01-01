@@ -100,7 +100,7 @@ class UnitKeyTests(unittest.TestCase):
 
 def post_array(n, price, label=None, basis='明寫'):
     return [n, '出租', '台北市', '大安區', basis, None, 2, '屋主', None, None, False, False, None, None, None,
-            [[label, '套房', True, price, 8, 3, None, None, None]]]
+            '羅斯福路三段', None, [[label, '套房', True, price, 8, 3, None, None, None]]]
 
 
 class FakeBatches:
@@ -153,6 +153,7 @@ class ExtractTests(unittest.TestCase):
 
     def test_decode_rejects_bad_rows(self):
         self.assertEqual(schema.decode(post_array(0, 8000))['units'][0]['monthly_price_twd'], 8000)
+        self.assertEqual(schema.decode(post_array(0, 8000))['road_name'], '羅斯福路三段')
         for mutate in (lambda r: r.pop(), lambda r: r.__setitem__(1, '出售'),
                        lambda r: r.__setitem__(10, None), lambda r: r[-1][0].pop()):
             row = post_array(0, 8000)
