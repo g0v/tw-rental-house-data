@@ -7,7 +7,12 @@ import { formatDate } from '../../lib/blog'
 const versions = (await getCollection('aboutDataSet')).sort((a, b) =>
   b.id.localeCompare(a.id)
 )
-const latest = versions[0]!
+// 「目前最新版本」只算已發行的：說明頁可以比第一份資料早上線（以台北日期比）
+const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+const latest =
+  versions.find(
+    (entry) => entry.data.released.toISOString().slice(0, 10) <= today
+  ) ?? versions[0]!
 ---
 
 <Base title="關於資料集">
