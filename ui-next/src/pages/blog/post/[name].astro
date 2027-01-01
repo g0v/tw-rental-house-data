@@ -27,6 +27,8 @@ const created = post.data.created
 const description = excerptText(post).replace(/\s+/g, ' ').slice(0, 160)
 const ogImage = await ogCoverUrl(post, Astro.site)
 const placeholder = await lqip(post.data.cover)
+// 帶這個標籤的文章，在內文前自動標註撰寫方式
+const aiWritten = post.data.tags.includes('文字使用 AI 撰寫')
 ---
 
 <Base
@@ -67,6 +69,13 @@ const placeholder = await lqip(post.data.cover)
       <h1 class="mt-6 font-serif text-3xl font-black" itemprop="name headline">
         {post.data.title}
       </h1>
+      {
+        aiWritten && (
+          <p class="mt-4 border-l-4 border-rule pl-3 text-sm text-ink-soft">
+            本文由 {post.data.author} 指揮，AI 撰寫後經 {post.data.author} 編修確認無誤。
+          </p>
+        )
+      }
       <div
         class="prose prose-neutral mt-6 max-w-none border-b border-rule pb-8"
         itemprop="articleBody"
