@@ -139,7 +139,7 @@ class SnapshotWindow:
                 if self._in_window(table, local, hid):
                     keep_local.append(local)
                     kept.append((hid, date_str, len(keep_local) - 1))
-            if self.schema == '1.0':
+            if self.schema in ('1.0', '1.1'):
                 from . import schema10
 
                 def col(name):
@@ -254,10 +254,13 @@ class SnapshotWindow:
         for column in _JSON_COLUMNS:
             parsed = json.loads(raw[column]) if raw.get(column) else {}
             row[column] = parsed
-        if self.schema == '1.0':
+        if self.schema in ('1.0', '1.1'):
             from . import schema10
             hid = raw['vendor_house_id']
             schema10.decorate_row(row, raw, self._extra.get(hid), lambda: self._ledger_entry(hid))
+        if self.schema == '1.1':
+            from . import schema11
+            schema11.decorate_row(row)
         return row
 
     def _ledger_entry(self, hid):

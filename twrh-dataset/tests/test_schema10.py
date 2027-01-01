@@ -313,5 +313,93 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows[0]['附近有_學校？'], 'T')
 
 
+class Schema11Tests(ExportTests):
+    '''1.1：停用的 14 欄移除、加三欄、臉書租屋社團的列接在同一份 CSV。'''
+
+    def test_1_1_drops_deprecated_columns_and_appends_three(self):
+        _t10, head10, rows10 = self.export('1.0')
+        tool, head11, rows11 = self.export('1.1')
+        kept = [name for name in head10 if tool.headers and name in head11]
+        self.assertEqual(len(head10) - len(kept), 14)
+        self.assertEqual(head11, kept + ['貼文內編號', '整層格局', '路名'])
+        for old, new in zip(rows10, rows11):
+            self.assertEqual([new[name] for name in kept], [old[name] for name in kept])
+            self.assertEqual((new['貼文內編號'], new['整層格局'], new['路名']), ('1', '-', '-'))
+        meta = schema10.build_meta('raw', '2026-12', ts(3), tool.vendor_stats, tool.headers, version='1.1')
+        self.assertEqual((meta['dataset_version'], meta['schema_url'][-4:]), ('1.1', '/1.1'))
+        self.assertEqual({f['status'] for f in meta['fields'].values()}, {'stable', 'experimental'})
+        self.assertEqual(meta['fields']['路名'], {'status': 'experimental'})
+
+    def fb_dirs(self, extracted=True):
+        import hashlib
+        import zipfile
+        packs, extract = os.path.join(self.base, 'fbpacks'), os.path.join(self.base, 'fbextract')
+        os.makedirs(packs, exist_ok=True)
+        os.makedirs(os.path.join(extract, '2026-12-02'), exist_ok=True)
+        raw = {'post_id': 'p1', 'group_id': 'g1', 'group_name': '台北租屋', 'text': '雅房',
+               'posted_at': '2026-12-02T10:00:00+08:00', 'permalink': 'https://example.test/p1',
+               'author_id': 'a1', 'poster_expectation': 'public'}
+        body = (json.dumps(raw, ensure_ascii=False) + '\n').encode('utf-8')
+        manifest = {'schema_version': 2, 'pack_date': '2026-12-02', 'revision': 1,
+                    'files': [{'path': 'fb-rental-raw/2026-12-02.jsonl', 'rows': 1,
+                               'sha256': hashlib.sha256(body).hexdigest()}]}
+        with zipfile.ZipFile(os.path.join(packs, '2026-12-02.zip'), 'w') as z:
+            z.writestr('manifest.json', json.dumps(manifest))
+            z.writestr('fb-rental-raw/2026-12-02.jsonl', body)
+        if extracted:
+            post = {'post_id': 'p1', 'tk': 'k1', 'post_kind': '出租', 'region_city': '台北市',
+                    'region_district': '松山區', 'road_name': '八德路4段',
+                    'units': [{'unit_label': 'A', 'property_type': '套房', 'monthly_price_twd': 9500,
+                               'n_bathroom': 1.5}]}
+            with open(os.path.join(extract, '2026-12-02', 'posts.jsonl'), 'w', encoding='utf-8') as fh:
+                fh.write(json.dumps(post, ensure_ascii=False) + '\n')
+        return {'packs': packs, 'extract': extract}
+
+    def run_command(self, fb):
+        from twrhctl.commands.export import Command
+        command = Command()
+        command.zip_dir = os.path.join(self.base, 'zips')
+        os.makedirs(command.zip_dir, exist_ok=True)
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):      # 價格帳重放整季的進度訊息
+            command.export_everything(ts(1, 0), ts(2, 0), '202612', source='snapshot', schema='1.1',
+                                      upload=False, last_day=ts(31, 0), fb=fb)
+        import zipfile
+        with zipfile.ZipFile(os.path.join(command.zip_dir, '[202612][CSV][Raw] TW-Rental-Data.zip')) as z:
+            rows = list(csv.reader(z.read('tw-rental-data/202612-raw.csv').decode('utf-8').splitlines()))
+            return (json.loads(z.read('tw-rental-data/_meta.json')),
+                    json.loads(z.read('tw-rental-data/202612-raw.json')),
+                    [dict(zip(rows[0], r)) for r in rows[1:]])
+
+    def test_1_1_month_pack_carries_facebook_rows(self):
+        meta, stats, rows = self.run_command(self.fb_dirs())
+        self.assertEqual(stats, {'_total': 4, '591 租屋網': 3, '臉書租屋社團': 1})
+        self.assertEqual(meta['rows'], 4)
+        self.assertEqual(meta['vendors']['臉書租屋社團'],
+                         {'rows': 1, 'posts': 1, 'packs': ['2026-12-02', '2026-12-02']})
+        self.assertIn('parser_versions', meta['vendors']['591 租屋網'])
+        self.assertNotIn('parser_versions', meta['vendors']['臉書租屋社團'])
+        fb = rows[-1]
+        self.assertEqual((fb['物件編號'], fb['租屋平台'], fb['貼文內編號'], fb['路名'], fb['衛浴數']),
+                         ('p1-A', '臉書租屋社團', 'A', '八德路四段', '1.5'))
+        self.assertEqual((fb['物件類型'], fb['約略地點_x'], fb['月租金']), ('9', '-', '9500'))
+        self.assertEqual(len(set(len(r) for r in rows)), 1)
+
+    def test_1_1_without_facebook_says_so(self):
+        meta, stats, _rows = self.run_command(None)
+        self.assertEqual(stats, {'_total': 3, '591 租屋網': 3})
+        self.assertEqual(meta['known_issues'], ['本期沒有臉書租屋社團的列'])
+
+    def test_facebook_failure_ships_nothing_and_exits_with_its_own_code(self):
+        from twrhctl.base import CommandError
+        from twrhctl.commands import export as export_command
+        os.environ.pop('SLACK_WEBHOOK_URL', None)
+        with self.assertRaises(CommandError) as caught:
+            self.run_command(self.fb_dirs(extracted=False))      # 有日包、沒有抽取結果 → 0 列
+        self.assertEqual(caught.exception.returncode, export_command.EXIT_FB_FAILED)
+        self.assertEqual(os.listdir(os.path.join(self.base, 'zips')), [])
+
+
 if __name__ == '__main__':
     unittest.main()

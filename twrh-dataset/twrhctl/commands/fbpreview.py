@@ -16,7 +16,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 
 from twrhctl.base import BaseCommand, CommandError
-from fbrental import pack, preview
+from fbrental import monthly, preview
 
 TAIPEI = timezone(timedelta(hours=8))
 KNOWN_ISSUES = [
@@ -49,26 +49,13 @@ class Command(BaseCommand):
 
     def handle(self, **options):
         month = options['month']
-        prefix = '{}-{}-'.format(month[:4], month[4:])
-        dates = sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(options['packs'], prefix + '*.zip'))
-                       if pack.parse_name('fb-rental-' + os.path.basename(p)))
-        dates = [d for d in dates if not options['date_from'] or d >= options['date_from']]
+        source = monthly.DirSource(options['packs'], options['extract'])
+        raws, posts, heat, info = monthly.load(source, month, options['date_from'])
+        if info['not_extracted']:
+            raise CommandError('{} 還沒有抽取結果'.format('、'.join(info['not_extracted'])))
+        dates = info['dates']
         if not dates:
             raise CommandError('{} 沒有任何日包'.format(options['packs']))
-        raws, posts, heat = {}, [], {}
-        for date in dates:
-            day = pack.Pack(os.path.join(options['packs'], date + '.zip'))
-            for row in day.raw_rows():
-                raws.setdefault(row['post_id'], row)
-            for row in day.heat_rows():
-                first, last, closed = heat.get(row['post_id']) or (row['snapshot_at'], row['snapshot_at'], False)
-                heat[row['post_id']] = (min(first, row['snapshot_at']), max(last, row['snapshot_at']),
-                                        closed or row.get('status') == 'closed')
-            path = os.path.join(options['extract'], date, 'posts.jsonl')
-            if not os.path.exists(path):
-                raise CommandError('{} 還沒有抽取結果'.format(date))
-            with open(path, encoding='utf-8') as f:
-                posts.extend(json.loads(line) for line in f if line.strip())
 
         with zipfile.ZipFile(options['like']) as like:
             name = next(n for n in like.namelist() if n.endswith('-raw.csv'))
@@ -79,7 +66,7 @@ class Command(BaseCommand):
                                   read_codebook(os.path.join(book, '編碼表.鄉鎮市區.csv')))
         rows, stats = preview.rows(headers, raws, posts, regions, heat)
 
-        full = headers + list(preview.EXTRA_HEADERS)
+        full = preview.full_headers(headers)
         body = io.StringIO(newline='')
         writer = csv.writer(body, lineterminator='\n')
         writer.writerow(full)

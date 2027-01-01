@@ -74,7 +74,7 @@ poetry run python -m twrhctl latestfold [--date] [--bootstrap --from D1 --to D2]
 poetry run python -m twrhctl manifest            # manifests/<date>/{list,detail,deals,snapshot}.json（由分區檔算，source: partitions）
 poetry run python -m twrhctl qualitycheck        # quality/assertions.yaml × manifest 斷言；紅燈必發 Slack＋Sentry，綠燈只在週一發週摘要（--green-slack weekly|daily|never）
 poetry run python -m twrhctl localprune [--dry-run]  # EFS 清理（prune stage）：早於 7 天且 S3 同 key 同大小才刪；snapshot 留上月 1 日起（export 只讀本地）；不碰 queue
-poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.0|0.3（預設 1.0，TWRH_EXPORT_SCHEMA=0.3 是停損開關）、--no-upload
+poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.1|1.0|0.3（預設 1.1：202701 起，月包併入臉書租屋社團的列；TWRH_EXPORT_SCHEMA 是停損開關）、--no-fb（只出 591 的列）、--no-upload
 poetry run python -m twrhctl monthreport         # 月報 quality gate：疊 manifest 出月窗（0=綠、2=紅）
 poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh 用）
 poetry run python -m twrhctl fbingest [--dry-run]  # 臉書租屋社團日包（上游代理人每天丟進 incoming/fb-rental/）：驗過才複製到 raw/fb-rental/<date>.zip，不覆寫
@@ -116,7 +116,7 @@ Needs `clickhouse local` on PATH.
 ```bash
 ./merge-and-dedup.sh <source-dir-of-monthly-raw-zips> <prefix e.g. 2025Q1>
 ./dedup-single.sh "<path to [YYYYMM][CSV][Raw] TW-Rental-Data.zip>"
-# 月包帶 _meta.json＝schema 1.0，兩支腳本自動改走 dedup-1.0.sql／merge-raw-1.0.sql；同季新舊月包混在一起 exit 3
+# 月包帶 _meta.json＝schema 1.x，兩支腳本依它的版本改走 dedup-<版本>.sql／merge-raw-<版本>.sql；同季不同版本的月包混在一起 exit 3
 ./check.sh <zip-or-csv>   # verify CSV/JSON counts, inject 編碼表
 ```
 
@@ -226,7 +226,9 @@ S3 是唯一真相來源（architecture-roadmap 的北極星，Phase 4 已結案
    `qualitycheck` asserts `quality/assertions.yaml` against them and posts the single Slack
    summary/alert (errors also go to Sentry).
 7. `export -p` (1st of month) writes `[YYYYMM][CSV][Raw] TW-Rental-Data.zip` into `twrh-dataset/datas/`
-   from the month's snapshot partitions.
+   from the month's snapshot partitions. Since schema 1.1 (202701) it then appends the month's 臉書租屋社團
+   rows (`fbrental/`, read from `raw/fb-rental/` + `fbrental/extract/`) to the same CSV; if that part fails the
+   pack is not written (exit 4, Slack) and the daily crawl goes on.
 8. `csv-aggregator` merges monthly ZIPs into quarterly/yearly ones.
 9. ZIPs are published to S3 (`https://twrh.s3.ap-northeast-3.amazonaws.com/<year>/…`); `ui-next`
    links to them via `ui-next/src/lib/download.ts`.

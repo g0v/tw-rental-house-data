@@ -128,12 +128,12 @@ class RawExport(Export):
         super().__init__()
         self.source = source
         # schema '1.0'（docs/schema-1.0-draft.md §3）：0.3 欄位表原樣在前、新欄位接在後面、
-        # deprecated 的 14 欄值恆 '-'。'0.3'＝完全照舊（2026 年度包用）
+        # deprecated 的 14 欄值恆 '-'。'1.1'＝1.0 拿掉那 14 欄、再加三欄。'0.3'＝完全照舊（2026 年度包用）
         self.schema = schema
         self.ledger = ledger
         self.window = None
         self.extra_columns = []
-        if schema == '1.0':
+        if schema in ('1.0', '1.1'):
             from . import schema10
             self.extra_columns = list(schema10.SNAPSHOT_COLUMNS)
             # class 層的 Field 物件各實例共用——標 deprecated 前先複製，否則同一行程裡
@@ -144,6 +144,11 @@ class RawExport(Export):
                     header.deprecated = True
                     self.headers[i] = header
             self.headers.extend(schema10.new_fields(enums))
+            if schema == '1.1':
+                # 1.1：1.0 預告過的 14 個停用欄移除，後面加臉書帶進來的三欄（schema11.py）
+                from . import schema11
+                self.headers = [h for h in self.headers if not h.deprecated]
+                self.headers.extend(schema11.new_fields())
         elif schema != '0.3':
             raise ValueError('unknown dataset schema: {}'.format(schema))
 
@@ -165,7 +170,7 @@ class RawExport(Export):
             columns=self.snapshot_columns + self.extra_columns, schema=self.schema,
             ledger=self.ledger)
         self.window = window
-        if self.schema == '1.0':
+        if self.schema in ('1.0', '1.1'):
             print('---- schema 1.0：{} 戶的推導欄由 vendor_extra 補算（上線前的 detail）----'.format(
                 window.n_fallback))
         print('---- snapshot 路徑：{} 天分區、{} 戶（列序＝物件編號遞減）----'.format(

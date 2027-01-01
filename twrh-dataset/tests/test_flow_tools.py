@@ -119,6 +119,16 @@ class FlowStageTests(unittest.TestCase):
             self.assertTrue(os.path.exists(flow.snapshotfinal_marker(ctx)))
             flow.stage_export(ctx)
             self.assertEqual(calls[-1], ('export', '-p', '--source', 'snapshot'))
+            # 臉書列併不進去（exit 4）：月包沒出，但不擋日跑；其他非零照舊中止
+            import subprocess
+            for code, stops in ((4, False), (1, True)):
+                failed = SimpleNamespace(returncode=code)
+                with mock.patch.object(flow, 'manage', return_value=failed), redirect_stdout(io.StringIO()):
+                    if stops:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            flow.stage_export(ctx)
+                    else:
+                        flow.stage_export(ctx)
             # 再跑一次 snapshotfinal 失敗 → 標記清掉、export 又拒跑
             fail = SimpleNamespace(returncode=1)
             with mock.patch.object(flow, 'manage', return_value=fail), redirect_stdout(io.StringIO()):

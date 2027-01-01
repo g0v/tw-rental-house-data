@@ -55,6 +55,18 @@ class PublishUiStatsTests(unittest.TestCase):
             self.assertEqual(rows['消除重複住宅']['total_count'], 3)
             self.assertEqual(rows['原始資料']['files'][0]['size_byte'], len(CSV.encode()))
 
+    def test_sources_come_from_meta_vendors(self):
+        # 1.1：一包有兩個來源；消除重複的包沒有 -raw.json，各來源列數只有 _meta.json 有
+        vendors = {'591 租屋網': {'rows': 2}, '臉書租屋社團': {'rows': 1, 'posts': 1}}
+        with tempfile.TemporaryDirectory() as tmp:
+            dedup = os.path.join(tmp, '[202701][CSV][Deduplicated] TW-Rental-Data.zip')
+            make_zip(dedup, '202701', meta={'dataset_version': '1.1', 'kind': 'deduplicated',
+                                            'rows': 3, 'vendors': vendors}, counts=False)
+            rows = self.run_tool(tmp, [dedup], '1')
+            self.assertEqual(rows['消除重複住宅']['total_count'], 3)
+            self.assertEqual(rows['消除重複住宅']['sources'],
+                             [{'name': '591', 'count': 2}, {'name': '臉書租屋社團', 'count': 1}])
+
     def test_pack_without_meta_is_0_3(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw = os.path.join(tmp, '[202611][CSV][Raw] TW-Rental-Data.zip')

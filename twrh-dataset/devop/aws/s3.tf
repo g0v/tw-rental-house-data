@@ -121,6 +121,13 @@ resource "aws_iam_role_policy" "crawler_raw_upload" {
           "${aws_s3_bucket.raw.arn}/pricehist/*",
         ]
       },
+      # schema 1.1：月包併入臉書租屋社團的列，export 讀該月的日包（raw/fb-rental/，上面已含）
+      # 與抽取結果。只讀；寫入仍只有 twrh-fb task（fb_daily.tf）
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = ["${aws_s3_bucket.raw.arn}/fbrental/extract/*"]
+      },
       {
         Effect   = "Allow"
         Action   = ["s3:ListBucket"]

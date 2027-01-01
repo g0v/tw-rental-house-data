@@ -377,3 +377,55 @@ class PreviewTest(unittest.TestCase):
         rows, _ = self.rows(raws={'p1': self.raw, 'p2': dict(self.raw, post_id='p2')}, posts=[self.post, other])
         groups = {r['物件編號']: r['重複物件群組編碼'] for r in rows}
         self.assertEqual(groups['p1-A'], groups['p2-A'])
+
+    def test_same_author_road_and_room_label_share_the_group_across_texts(self):
+        # 1.1：寫了房號也寫了路名 → 同刊登者、同行政區、同路名的同一個房號＝同一間（文字改了也認得）
+        first = dict(self.post, road_name='羅斯福路3段')
+        reworded = dict(first, post_id='p2', tk='k2',
+                        units=[dict(first['units'][0], monthly_price_twd=9000), first['units'][1]])
+        other_author = dict(first, post_id='p3', tk='k3')
+        raws = {'p1': self.raw, 'p2': dict(self.raw, post_id='p2'),
+                'p3': dict(self.raw, post_id='p3', author_id='a2')}
+        names = self.HEADERS + ['路名']
+        rows, _ = self.preview.rows(names, raws, [first, reworded, other_author], self.regions)
+        rows = [dict(zip(self.preview.full_headers(names), row)) for row in rows]
+        groups = {r['物件編號']: r['重複物件群組編碼'] for r in rows}
+        self.assertEqual(groups['p1-A'], groups['p2-A'])
+        self.assertNotEqual(groups['p1-A'], groups['p3-A'])         # 不同刊登帳號不併
+        self.assertNotEqual(groups['p1-#2'], groups['p2-#2'])       # 沒房號的單位：文字不同就不併
+        self.assertEqual({r['路名'] for r in rows}, {'羅斯福路三段'})
+
+    def test_headers_that_already_carry_the_extra_columns_are_not_extended(self):
+        names = self.HEADERS + ['貼文內編號', '整層格局', '路名']
+        self.assertEqual(self.preview.full_headers(names), names)
+        self.assertEqual(self.preview.normalize_road(' 旱溪西路　３段 '), '旱溪西路三段')
+        self.assertIsNone(self.preview.normalize_road(None))
+
+    def test_region_lookup_ignores_the_tai_variant(self):
+        regions = self.preview.Regions({'台北市': 11}, {'台北市松山區': 1105, '屏東縣霧台鄉': 929, '屏東縣': 9})
+        self.assertEqual(regions.encode('臺北市', '松山區'), (11, 1105))
+        self.assertEqual(regions.encode('花蓮縣', None), (65535, '-'))
+
+
+class MonthlyTests(unittest.TestCase):
+    '''一個月的日包＋抽取結果 → 出列要的材料。'''
+
+    def test_pick_archives_takes_the_latest_revision_of_each_day(self):
+        from fbrental import monthly
+        names = ['2027-01-02.zip', '2027-01-01.zip', '2027-01-01.r2.zip', '2026-12-31.zip', 'notes.txt']
+        self.assertEqual(monthly.pick_archives(names, '202701'),
+                         [('2027-01-01', '2027-01-01.r2'), ('2027-01-02', '2027-01-02')])
+
+    def test_load_skips_days_without_extraction(self):
+        from fbrental import monthly
+        with tempfile.TemporaryDirectory() as tmp:
+            packs, extracted = os.path.join(tmp, 'packs'), os.path.join(tmp, 'extract')
+            os.makedirs(os.path.join(extracted, '2027-01-01'))
+            os.makedirs(packs)
+            make_pack(os.path.join(packs, '2027-01-01.zip'), [raw_row('p1', '雅房 9500')], date='2027-01-01')
+            make_pack(os.path.join(packs, '2027-01-02.zip'), [raw_row('p2', '套房 12000')], date='2027-01-02')
+            with open(os.path.join(extracted, '2027-01-01', 'posts.jsonl'), 'w', encoding='utf-8') as f:
+                f.write(json.dumps({'post_id': 'p1', 'post_kind': '出租', 'units': []}) + '\n')
+            raws, posts, heat, info = monthly.load(monthly.DirSource(packs, extracted), '202701')
+        self.assertEqual((sorted(raws), [p['post_id'] for p in posts], heat), (['p1'], ['p1'], {}))
+        self.assertEqual(info, {'dates': ['2027-01-01'], 'not_extracted': ['2027-01-02']})
