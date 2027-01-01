@@ -2,10 +2,11 @@
 title: 2026 年度資料只有七個月
 author: ddio
 created: 2027-01-01
-cover: ./imgs/twrh-table-types.png
+cover: ./imgs/2026-annual-data.png
 tags:
   - 資料品質
   - 591租屋網
+  - AI 生成
 ---
 
 2026 年度資料集只涵蓋 3、4、8、9、10、11、12 這七個月，而且八月只有最後一週。它不是完整的年度資料，請不要直接拿來和其他年度比總量。

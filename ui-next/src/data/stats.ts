@@ -24,20 +24,37 @@ const fileSchema = z.object({
   download_url: z.union([z.url(), z.object({ isS3: z.literal(true) })])
 })
 
-const rowSchema = z.object({
+/** 每期固定的兩種列；檔名由 download.ts 依 type 組出（Raw／Deduplicated） */
+export const STANDARD_TYPES = ['原始資料', '消除重複住宅']
+
+export function isStandardRow(row: { type: string }): boolean {
+  return STANDARD_TYPES.includes(row.type)
+}
+
+const rowSchema = z
+  .object({
   schema_ver: z.string(),
   // 「0.3」或「0.1 Beta」，空白後為釋出階段標記
   data_ver: z.string(),
   // 年度資料固定為 '1'；季為 1–4、月為 1–12，皆無前導零
   time: z.string().regex(/^\d{1,2}$/),
-  type: z.enum(['原始資料', '消除重複住宅']),
+  // 固定兩種以外的值＝額外列（例如其他平台的搶先試用版），type 就是「內容」欄顯示的文字。
+  // 額外列排在同期間（time）的固定列之後，檔案必須給完整網址；
+  // 搶先試用版的 data_ver 寫「1.0 搶先試用版」這種「依據版本＋階段」的形式。
+  type: z.string().min(1),
   total_count: z.number().int().nonnegative(),
   sources: z.array(sourceSchema).min(1),
   files: z.array(fileSchema).min(1),
   comment: z.union([z.string(), z.array(z.string())]).optional(),
   // /data-quality 時間軸總表的錨點 id，設了就會在檔案庫列上顯示品質警示
   quality_issue: z.string().optional()
-})
+  })
+  .refine(
+    (row) =>
+      isStandardRow(row) ||
+      row.files.every((file) => typeof file.download_url === 'string'),
+    { message: '額外列（type 不是原始資料／消除重複住宅）的檔案要給完整網址' }
+  )
 
 const yearStatsSchema = z.object({
   // 2018–2020 的檔案沒有 year 欄位，以檔名為準（見下方 loadYear）
@@ -81,10 +98,10 @@ export interface LatestRelease {
   rows: DatasetRow[]
 }
 
-/** 某類資料的最新一期（跨年份往回找） */
+/** 某類資料的最新一期（跨年份往回找）；只看固定的兩種列，額外列不進首頁卡片 */
 export function latestRelease(category: DatasetCategory): LatestRelease | null {
   for (const yearStats of allYearStats) {
-    const rows = yearStats[category]
+    const rows = yearStats[category].filter(isStandardRow)
     if (rows.length) {
       const lastTime = rows[rows.length - 1]!.time
       return {

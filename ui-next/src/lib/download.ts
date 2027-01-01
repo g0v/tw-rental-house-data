@@ -4,7 +4,8 @@ export const S3_BASE = 'https://twrh.s3.ap-northeast-3.amazonaws.com/'
 
 /** 資料集版本的釋出階段標記（data_ver 如「0.1 Beta」） */
 export const RELEASE_STAGE: Record<string, string> = {
-  beta: '本次資料集有新增欄位，但由於資料更新的限制，並非整個月的的物件都有此資料'
+  beta: '本次資料集有新增欄位，但由於資料更新的限制，並非整個月的的物件都有此資料',
+  搶先試用版: '搶先試用版：欄位與規則還可能調整，調整後會整批重出'
 }
 
 export type PeriodPrefix = '' | 'Q' | '0'
