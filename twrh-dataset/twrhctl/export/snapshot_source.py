@@ -33,6 +33,8 @@ from datetime import datetime, timedelta
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from rental import depositfix
+
 # JSON 欄在 parquet 裡是字串（contracts 約定）；DB 路徑用 KeyTextTransform 取出來是
 # 文字（true／false／數字字串），to_human 兩種都吃，所以這裡直接給 python 值。
 _JSON_COLUMNS = ('additional_fee', 'living_functions', 'transportation', 'facilities')
@@ -71,6 +73,7 @@ class SnapshotWindow:
         self.ledger = ledger
         self._extra = {}         # 例外路徑：house_id -> schema10.EXTRA_KEYS 順序的 tuple
         self.n_fallback = 0      # 走例外路徑補算推導欄的戶數
+        self._deposit = {}       # 押金訂正（rental/depositfix.py）：house_id -> (類型, 月數, 金額)
         self.n_ledger = 0        # 查價格帳的戶數
         self.parser_versions = {}
         self.vendor = vendor
@@ -154,6 +157,10 @@ class SnapshotWindow:
                          if schema10.needs_fallback(detail_versions[local])]
                 self.n_fallback += len(stale)
                 self._derive_extra(path, stale)
+                deposit_types, prices = col('deposit_type'), col('monthly_price')
+                self._fix_deposit(path, [
+                    (rows[local][0], rows[local][1], prices[local]) for local in keep_local
+                    if depositfix.needs_fix(deposit_types[local], parser_versions[local])])
             # 空 list 會被 pyarrow 推成 null 型別的索引，take 沒有那個 kernel——某一天沒有任何戶
             # 通過窗選時（小窗、測試資料、剛冷啟）整支 export 會炸；明講型別
             self._tables[date_str] = table.take(pa.array(keep_local, type=pa.int64()))
@@ -185,6 +192,29 @@ class SnapshotWindow:
                     self._extra[by_idx[i]] = schema10.derive_extra(
                         cell('vendor_extra', i), crawled)
             offset += n
+
+    def _fix_deposit(self, path, wanted):
+        '''2026-11-17 事件：舊版套件把「押金面議」「押金N元」歸成其他，從頁面原文算回來。
+        wanted＝[(house_id, 檔內列號, 月租金)]。'''
+        if not wanted:
+            return
+        by_idx = {i: (hid, price) for hid, i, price in wanted}
+        pf = pq.ParquetFile(path)
+        if 'vendor_extra' not in pf.schema_arrow.names:
+            return
+        offset = 0
+        for batch in pf.iter_batches(batch_size=2000, columns=['vendor_extra']):
+            column = batch.column(0)
+            for i in range(offset, offset + batch.num_rows):
+                if i in by_idx:
+                    hid, price = by_idx[i]
+                    text = column[i - offset].as_py()
+                    detail = json.loads(text) if text else {}
+                    fixed = depositfix.correct(detail.get('deposit') if isinstance(detail, dict) else None,
+                                               price, allow_free=self.schema == '1.1')
+                    if fixed is not None:
+                        self._deposit[hid] = fixed
+            offset += batch.num_rows
 
     def _in_window(self, table, local, hid):
         '''DB 路徑的三道篩對映（2026-09-18 首次 exportcheck 校準過）：
@@ -258,6 +288,8 @@ class SnapshotWindow:
             from . import schema10
             hid = raw['vendor_house_id']
             schema10.decorate_row(row, raw, self._extra.get(hid), lambda: self._ledger_entry(hid))
+            if hid in self._deposit:
+                row['deposit_type'], row['n_month_deposit'], row['deposit'] = self._deposit[hid]
         if self.schema == '1.1':
             from . import schema11
             schema11.decorate_row(row, raw)

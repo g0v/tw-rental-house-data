@@ -275,6 +275,26 @@ class ExportTests(unittest.TestCase):
         self.assertEqual((tool.window.n_fallback, tool.window.n_ledger), (1, 1))
         self.assertEqual(len(asked), 1)                   # 帳用到才建、只建一次
 
+    def test_deposit_filed_under_other_by_an_older_parser_is_read_again_from_the_page(self):
+        def row(house_id, text, version='2.6.2', **kw):
+            kw.setdefault('deposit_type', 3)
+            return snapshot_row(house_id, date='2026-12-02', last_seen_at=ts(2), parser_version=version,
+                                monthly_price=10000, n_month_deposit=None, deposit=None,
+                                vendor_extra=json.dumps(dict(EXTRA, deposit=text), ensure_ascii=False), **kw)
+        write_snapshot(self.base, '2026-12-02', [
+            row('100', '押金面議'), row('200', '押金25,000元'), row('300', '免押金'),
+            row('400', '押金面議', version='2.7.0'),       # 新版套件解析的：照列上的出
+            row('500', '押金另計'),                        # 不是這次事件的寫法：維持其他
+        ])
+        for schema, free in (('1.0', ('3', '-', '-')), ('1.1', ('4', '0.0', '0'))):
+            _tool, _head, rows = self.export(schema)
+            by = {r['物件編號']: (r['押金類型'], r['押金月數'], r['押金金額']) for r in rows}
+            self.assertEqual(by['100'], ('2', '-', '-'))
+            self.assertEqual(by['200'], ('1', '2.5', '25000'))
+            self.assertEqual(by['300'], free)             # 免押金：1.1 才有編碼 4
+            self.assertEqual(by['400'][0], '3')
+            self.assertEqual(by['500'][0], '3')
+
     def test_1_0_never_builds_the_ledger_when_every_row_carries_the_price_columns(self):
         write_snapshot(self.base, '2026-12-02', [
             snapshot_row('100', date='2026-12-02', detail_parsed_version=3, electricity_fee_type=0,
