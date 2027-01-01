@@ -121,7 +121,7 @@ def test_read_the_deposit_591_words_as_months_of_rent(house):
 @pytest.mark.parametrize('text,deposit_type,amount', [
     ('押金40,000元', enums.DepositType.定額, 40000),
     ('押金面議', enums.DepositType.面議, None),
-    ('免押金', enums.DepositType.其他, None),
+    ('免押金', enums.DepositType.免押金, 0),
 ])
 def test_read_a_deposit_which_is_not_months_of_rent(spider, detail_response, text, deposit_type, amount):
     '''591 prefixes every form with 押金 now; only the months form used to survive that'''

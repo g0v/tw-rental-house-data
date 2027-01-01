@@ -168,6 +168,10 @@ class DetailMixin(RequestGenerator):
                 n_month = ret['deposit'] / price
                 ret['deposit_type'] = enums.DepositType.定額
                 ret['n_month_deposit'] = n_month
+            elif detail_dict['deposit'].strip() == '免押金':
+                ret['deposit_type'] = enums.DepositType.免押金
+                ret['n_month_deposit'] = 0
+                ret['deposit'] = 0
             elif deposit == '面議':
                 ret['deposit_type'] = enums.DepositType.面議
                 ret['n_month_deposit'] = None

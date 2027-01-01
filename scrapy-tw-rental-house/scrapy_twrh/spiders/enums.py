@@ -48,6 +48,7 @@ class DepositType(IntEnum):
     定額 = 1
     面議 = 2
     其他 = 3
+    免押金 = 4   # 刊登寫明不收押金（2027-01，資料集 1.1 起；之前歸在其他）
 
 
 class GenderType(IntEnum):
