@@ -54,10 +54,21 @@ def build(root):
         ]:
             f.write(json.dumps(post, ensure_ascii=False) + '\n')
 
+    write('fbrental/posts/2026-12-31/raw.parquet', '''
+        select * from (values
+            ('p1', 'u1', '王小明', '近捷運套房 12000 電話 0900000002', '2026-12-31'),
+            ('p2', 'u1', '王小明', '雅房 8000', '2026-12-31'),
+            ('p3', 'u2', '李小華', '要求刪除的貼文', '2026-12-31'),
+            ('p4', 'u9', '要求刪除的人', '整層 30000', '2026-12-31')
+        ) t(post_id, author_id, author_name, text, pack)''')
+    write('fbrental/posts/2026-12-31/heat.parquet', '''
+        select * from (values ('p1', 'initial', 'open'), ('p3', 'initial', 'closed'))
+        t(post_id, snapshot_kind, status)''')
+
     os.makedirs(os.path.join(root, 'ask-twrh'))
     with open(os.path.join(root, 'ask-twrh/exclusions.csv'), 'w', encoding='utf-8') as f:
         f.write('kind,value,added_on,note\nhouse_id,h5,2027-01-02,\nauthor_key,gone,2027-01-02,\n'
-                'fb_post_id,p3,2027-01-02,\n')
+                'fb_post_id,p3,2027-01-02,\nfb_author_id,u9,2027-01-02,\n')
 
     codes = os.path.join(root, '_codes')
     os.makedirs(codes)

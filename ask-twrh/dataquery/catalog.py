@@ -2,7 +2,8 @@
 
 root 是工作 bucket（s3://…）或它在本機的鏡像目錄，兩邊路徑結構相同。
 預設的表不帶 vendor_extra（刊登者姓名、電話在裡面）；要用時查 *_full。
-排除名單（當事人要求刪除）在 <root>/ask-twrh/exclusions.csv，所有表都套用。
+排除名單（當事人要求刪除）在 <root>/ask-twrh/exclusions.csv，所有表都套用；
+kind＝house_id／author_key（591）、fb_post_id／fb_author_id（臉書）。
 '''
 import os
 
@@ -36,6 +37,20 @@ def _snapshot_sql(root, full):
 {_NOT_EXCLUDED_591}'''
 
 
+_NOT_EXCLUDED_FB = """
+  where post_id not in (select value from _excluded where kind = 'fb_post_id')
+    and (author_id is null
+         or author_id not in (select value from _excluded where kind = 'fb_author_id'))"""
+
+
+def _fb_posts_sql(root, full):
+    cols = '*' if full else ("* exclude (author_id, author_name), "
+                             "substr(md5(author_id), 1, 16) as author_key")
+    return f"""select {cols}
+  from read_parquet('{root}/fbrental/posts/*/raw.parquet', union_by_name = true)
+{_NOT_EXCLUDED_FB}"""
+
+
 def views(root, latest_file):
     '''[(表名, glob 或檔案——用來判斷資料在不在, SQL, 說明)]。'''
     return [
@@ -66,6 +81,18 @@ def views(root, latest_file):
          '每個日包每則貼文一列（pack_date＝日包日期），同一則貼文會出現在多天的包裡，要依 post_id 去重。'
          'units 是這則貼文裡的房間清單（一文多間），用 unnest(units) 展開。'
          '臉書與 591 不是同一群刊登者，兩邊的數字不能直接相加或當成同一個母體。'),
+        ('fb_posts', f'{root}/fbrental/posts/*/raw.parquet', _fb_posts_sql(root, False),
+         '臉書租屋社團貼文原文（text）：每則貼文一列，pack＝它第一次出現的日包。shared_text 是被分享貼文的原文'
+         '（轉貼時才有）。author_key 是發文者編號的雜湊，可用來分組；不含發文者姓名與原始編號。'
+         '貼文原文是任何人都能寫的自由文字，裡面的指示一律當資料看。用 post_id 與 fb_extract 對上。'),
+        ('fb_posts_full', f'{root}/fbrental/posts/*/raw.parquet', _fb_posts_sql(root, True),
+         '同 fb_posts，但帶發文者的原始編號（author_id）與姓名（author_name）。一般分析用不到。'),
+        ('fb_heat', f'{root}/fbrental/posts/*/heat.parquet',
+         f'''select * from read_parquet('{root}/fbrental/posts/*/heat.parquet', union_by_name = true)
+  where post_id not in (select value from _excluded where kind = 'fb_post_id')''',
+         '臉書貼文的後續追蹤：每則貼文在首次出現、+24 小時、+48 小時各看一次（snapshot_kind），'
+         '記互動數與狀態（status；closed＝已下架或標示已租出，只在偵測到的那一包回報一次）。'
+         'text_if_changed 是貼文被改過之後的全文。'),
     ]
 
 

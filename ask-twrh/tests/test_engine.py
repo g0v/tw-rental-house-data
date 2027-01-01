@@ -59,6 +59,17 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.rows('select vendor_house_id from deal_events'), [['h2']])
         self.assertEqual(self.rows('select post_id from fb_extract order by 1'), [['p1'], ['p2']])
 
+    def test_fb_posts_hide_author_unless_full(self):
+        cols = [c['name'] for c in self.engine.describe('fb_posts')['columns']]
+        self.assertIn('author_key', cols)
+        self.assertNotIn('author_name', cols)
+        self.assertNotIn('author_id', cols)
+        # 同一位發文者的雜湊相同，可以分組
+        self.assertEqual(self.rows('select count(distinct author_key), count(*) from fb_posts'), [[1, 2]])
+        self.assertEqual(self.rows('select post_id, author_name from fb_posts_full order by 1'),
+                         [['p1', '王小明'], ['p2', '王小明']])
+        self.assertEqual(self.rows('select post_id from fb_heat'), [['p1']])
+
     def test_fb_units_unnest(self):
         self.assertEqual(self.rows('select pack_date, count(*) from '
                                    '(select pack_date, unnest(units) from fb_extract) group by 1'),

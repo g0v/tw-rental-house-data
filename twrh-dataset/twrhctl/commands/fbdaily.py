@@ -2,6 +2,8 @@
 
     收件（fbingest）→ 最近幾天已歸檔、還沒有抽取結果的包逐一抽取（fbextract 的同一套）
     → 結果上傳 fbrental/extract/<包名>/{posts.jsonl,summary.json}（不覆寫）
+    → 已歸檔的包各轉一份可查詢的表 fbrental/posts/<包名>/{raw,heat}.parquet（不覆寫；不花模型費，
+      所以不限最近幾包——上線時一併補齊舊包）
 
 每一步都可重跑：沒有新包就什麼都不做；批次還沒跑完就先收工，下一次接著等，不重送。
 綠燈不出聲。出事（包驗證不過、抽取失敗、過了 --alert-after 點今天的包還沒到或還沒抽完）才發
@@ -19,11 +21,13 @@ import requests
 from rental import tz
 from twrhctl.base import BaseCommand, CommandError
 from twrhctl.commands import fbingest
-from fbrental import extract, pack, store
+from fbrental import extract, pack, store, tables
 
 EXTRACT_PREFIX = 'fbrental/extract/'
 LOOKBACK_PACKS = 3       # 只補最近幾包：更早的不自動花錢，要補用 fbextract 手動跑
 OUTPUTS = ('posts.jsonl', 'summary.json')
+TABLES_PREFIX = 'fbrental/posts/'
+TABLES_PER_RUN = 40      # 一次最多轉幾包（補舊包用；平常每次只有一包）
 
 
 def pending_packs(archived, extracted, lookback=LOOKBACK_PACKS):
@@ -31,6 +35,12 @@ def pending_packs(archived, extracted, lookback=LOOKBACK_PACKS):
     回最近 lookback 包裡還沒有 summary.json 的包名（不含 .zip），舊的在前。'''
     names = sorted(n[:-4] for n in archived if pack.parse_name('fb-rental-' + n))[-lookback:]
     return [n for n in names if n + '/summary.json' not in extracted]
+
+
+def pending_tables(archived, converted, limit=TABLES_PER_RUN):
+    '''還沒有 heat.parquet（＝還沒轉完）的包名，舊的在前，最多 limit 包。'''
+    names = sorted(n[:-4] for n in archived if pack.parse_name('fb-rental-' + n))
+    return [n for n in names if n + '/' + tables.OUTPUTS[-1] not in converted][:limit]
 
 
 def notify(text, log):
@@ -86,6 +96,16 @@ class Command(BaseCommand):
             except Exception as e:      # 一包壞了不擋別包；全部列進示警
                 problems.append('抽取 {}：{}'.format(name, str(e)[:300]))
 
+        todo_tables = pending_tables(archived, store.list_keys(s3, bucket, TABLES_PREFIX))
+        self.stdout.write('待轉表：{}'.format(todo_tables or '無'))
+        for name in todo_tables:
+            if options['dry_run']:
+                continue
+            try:
+                self.tables_one(s3, bucket, name)
+            except Exception as e:
+                problems.append('轉表 {}：{}'.format(name, str(e)[:300]))
+
         now = tz.localtime()
         late = now.hour >= options['alert_after']
         today = now.strftime('%Y-%m-%d')
@@ -123,3 +143,16 @@ class Command(BaseCommand):
                 continue
             s3.upload_file(os.path.join(out_dir, fname), bucket, key)
             self.stdout.write('    上傳 → s3://{}/{}'.format(bucket, key))
+
+    def tables_one(self, s3, bucket, name):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'pack.zip')
+            s3.download_file(bucket, store.RAW_PREFIX + name + '.zip', path)
+            counts = tables.write(pack.Pack(path), tmp, name)
+            for fname in tables.OUTPUTS:
+                key = '{}{}/{}'.format(TABLES_PREFIX, name, fname)
+                if store.exists(s3, bucket, key):
+                    self.stdout.write('    已存在，不覆寫: {}'.format(key))
+                    continue
+                s3.upload_file(os.path.join(tmp, fname), bucket, key)
+                self.stdout.write('    上傳 → s3://{}/{}（{} 列）'.format(bucket, key, counts[fname]))
