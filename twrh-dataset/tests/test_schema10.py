@@ -129,17 +129,32 @@ class RelistTests(unittest.TestCase):
     def house(self, house_id, first, last, photos, key='k'):
         return (house_id, key, frozenset(photos), ts(first), ts(last))
 
-    def test_links_to_the_latest_earlier_listing_sharing_a_photo(self):
+    def test_links_to_the_latest_earlier_listing_with_the_same_photos(self):
         from rental import relist
         links = relist.link([
-            self.house('1', 1, 3, 'ab'),
-            self.house('2', 5, 8, 'bc'),          # 1 下架後才出現、共用一張照片：重刊
-            self.house('3', 6, 9, 'ab'),          # 與 2 同時在架：不指向 2，指向 1
-            self.house('4', 10, 12, 'c'),         # 2、3 都下架了，只和 2 共用照片
-            self.house('5', 13, 14, 'xy'),        # 照片完全不同：不算
-            self.house('6', 13, 14, 'ab', key='other'),   # 別的群組
+            self.house('1', 1, 3, 'abc'),
+            self.house('2', 5, 8, 'abd'),         # 1 下架後才出現、兩張相同：重刊
+            self.house('3', 6, 7, 'abc'),         # 與 2 重疊不到兩天：不指向 2，指向 1
+            self.house('4', 10, 12, 'abd'),       # 2、3 都下架了，取最後出現最晚的 2
+            self.house('5', 13, 14, 'axy'),       # 只共用一張：不算
+            self.house('6', 13, 14, 'abc', key='other'),   # 別的群組
         ])
         self.assertEqual(links, {'2': ('1', 1), '3': ('1', 1), '4': ('2', 2)})
+
+    def test_needs_half_of_the_smaller_album(self):
+        from rental import relist
+        self.assertFalse(relist.same_photos(frozenset('abcde'), frozenset('abxyz')))
+        self.assertTrue(relist.same_photos(frozenset('abcde'), frozenset('abx')))
+        self.assertFalse(relist.same_photos(frozenset('a'), frozenset('a')))
+
+    def test_a_group_whose_photos_were_on_two_listings_at_once_is_left_alone(self):
+        from rental import relist
+        links = relist.link([
+            self.house('1', 1, 9, 'abc'),
+            self.house('2', 2, 8, 'abc'),         # 同一組照片同時掛兩則：照片認不出是哪一間
+            self.house('3', 12, 14, 'abc'),
+        ])
+        self.assertEqual(links, {})
 
 
 class DeriveExtraTests(unittest.TestCase):

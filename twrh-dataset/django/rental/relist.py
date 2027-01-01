@@ -6,8 +6,12 @@
 判定（兩個平台共用的保守原則：分不出來就當成不同間）——新刊登 B 的前一則 A 要同時符合：
 1. 同一個重複物件群組鍵（rental/dupkey.py）；
 2. A 最後一次出現早於 B 第一次出現（同時在架的是重複刊登，不是重刊）；
-3. 照片至少一張相同。只有同刊登者、照片完全不同的不算：那常是同棟同層同坪的另一間。
+3. 照片至少兩張相同，而且相同的張數不少於較少那一則的一半。只共用一張的，實際看圖約一半是公共空間
+   （客廳、走廊）或與房子無關的圖；只有同刊登者、照片完全不同的常是同棟同層同坪的另一間。
+4. 這個群組裡沒有「照片相同的兩則同時在架超過 CONCURRENT_DAYS 天」：那是一組照片掛好幾間，
+   照片認不出是哪一間，整群不判（2026 第四季約 13% 的候選落在這種群組）。
 符合的 A 有好幾個時取最後出現最晚的那個。重刊次數＝沿著「前一則」往回數的則數。
+總表每戶只留前幾張照片，比對的就是這幾張。
 
 這是分析層的計算：只讀一份總表（latest/<vendor>/daily/<date>.parquet），匯出時才算，不進每日流程、
 不落地；規則改了重出即可。不 import Django。
@@ -44,6 +48,25 @@ def houses_of(path):
                    row['last_seen_at'] or row['first_seen_at'])
 
 
+MIN_SHARED = 2
+CONCURRENT_DAYS = 2
+
+
+def same_photos(a, b):
+    shared = len(a & b)
+    return shared >= MIN_SHARED and shared * 2 >= min(len(a), len(b))
+
+
+def has_concurrent(group):
+    """群組裡有沒有照片相同、在架期間重疊超過 CONCURRENT_DAYS 天的兩則。group 已依首次出現排序。"""
+    limit = CONCURRENT_DAYS * 86400
+    for n, (_id, _key, photos, first, last) in enumerate(group):
+        for other in group[:n]:
+            if (min(last, other[4]) - first).total_seconds() > limit and same_photos(photos, other[2]):
+                return True
+    return False
+
+
 def link(houses):
     '''houses：houses_of 的輸出。回 {編號: (前一則的編號, 重刊次數)}，只含有前一則的戶。'''
     by_key = defaultdict(list)
@@ -54,10 +77,12 @@ def link(houses):
         if len(group) < 2:
             continue
         group.sort(key=lambda h: (h[3], h[0]))            # 依首次出現：前一則的重刊次數先算好
+        if has_concurrent(group):
+            continue
         for n, (house_id, _key, photos, first, _last) in enumerate(group):
             best = None
             for other in group[:n]:
-                if other[4] < first and not photos.isdisjoint(other[2]):
+                if other[4] < first and same_photos(photos, other[2]):
                     if best is None or other[4] > best[4]:
                         best = other
             if best is not None:
