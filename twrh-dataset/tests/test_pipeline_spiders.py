@@ -224,11 +224,10 @@ class FrontierSweepTests(TempEnvTestCase):
             self.assertEqual(self.spider().ran_today({'id': '1'}), True)
         self.assertEqual(len(seeds('list')), 2)
 
-    @unittest.expectedFailure
     def test_append_same_run_recrawls_list(self):
         '''list591 docstring：append 模式「always regenerate seeds」。檔案 queue 的 list key 帶 run，
-        同一個 run（flow run --append 仍是 'run'）重生的 (縣市, page 0) 種子與已 done 的同 key、
-        被摺掉 → 不爬。同 DealStageTests.test_append_forces_reseed_and_recrawl。'''
+        同一個 run（flow run --append 仍是 'run'）重生的 (縣市, page 0) 種子與已 done 的同內容，
+        所以 append 的種子 key 另帶行程識別（PersistQueue.use_append_keys）才不會被摺掉。'''
         from rental import filequeue as fq
         first = list(self.spider().start_list_from_persist_queue())[0].meta['db_request']
         term = fq.TerminalWriter('591', TEST_DATE, 'list', 'run', 'w')
@@ -312,11 +311,10 @@ class DealStageTests(TempEnvTestCase):
         self.assertEqual(list(self.spider().start_deal_from_persist_queue()), [])
         self.assertEqual(len(seeds('deal')), 1)
 
-    @unittest.expectedFailure
     def test_append_forces_reseed_and_recrawl(self):
         '''deal591 docstring／CLAUDE.md：--append 強制重生種子（同日再走一次成交列表）。
         檔案 queue 的 deal key 不帶 run（make_key 只對 list 帶 run），同一顆 {id, name, page:1}
-        種子與已 done 的那顆同 key、被摺掉 → append 靜默什麼都不爬。DB 時代是新列、會重爬。'''
+        種子與已 done 的那顆同內容，append 的 key 另帶行程識別才會重爬。'''
         from rental import filequeue as fq
         first = list(self.spider().start_deal_from_persist_queue())[0].meta['db_request']
         term = fq.TerminalWriter('591', TEST_DATE, 'deal', 'run', 'w')

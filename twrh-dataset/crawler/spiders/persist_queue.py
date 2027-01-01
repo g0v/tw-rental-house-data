@@ -128,6 +128,7 @@ class PersistQueue(object):
         self.worker_count = int(os.environ.get('TWRH_WORKER_COUNT', '1'))
         self.heartbeat = filequeue.Heartbeat(
             short, date_str, type_name, filequeue.run_id(), self.worker_name)
+        self.key_salt = None     # spider 在 --append 時設（見 use_append_keys）
         self.pending = None      # 檔案認領：本 worker 分片的待做清單（第一次 next_request 才載入）
         self.in_flight = {}      # 檔案認領：已派出、未終結的 key → QueueItem
         self._last_beat = 0.0
@@ -228,11 +229,17 @@ class PersistQueue(object):
         self.close_files()
         return n
 
+    def use_append_keys(self):
+        '''--append＝同日再走一次：這個行程生的種子 key 加上自己的識別，不與先前已終結的同內容
+        種子相撞（檔案 queue 以 key 摺疊，撞了就靜默不爬）。翻頁生的種子也帶同一個識別。'''
+        self.key_salt = 'append-' + self.spider_id[:8]
+
     def gen_persist_request(self, seed):
         # list 種子每 run 一組（前緣掃描同日多輪、日跑同組縣市 page 0），key 帶 run 才不會
         # 被前一輪的 done 摺掉；detail／deal 同一戶跨輪去重照舊
-        key = filequeue.make_key(
-            seed, run=filequeue.run_id() if self.type_name == 'list' else None)
+        # key_salt（--append）：這個行程生的種子另成一組，同一個 run 裡已 done 的同內容種子摺不掉它
+        scope = [filequeue.run_id() if self.type_name == 'list' else None, self.key_salt]
+        key = filequeue.make_key(seed, run='+'.join(s for s in scope if s) or None)
         self.file_seeds.append(key, seed)   # 檔案是認領來源：寫失敗要炸，不能只記 log
         if self.pending is not None:
             # 分片已載入後才生的種子（list／deal 翻頁）：生種子的行程就是消費者，
