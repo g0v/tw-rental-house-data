@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="google-site-verification" content="uCUr0xYNUdjv0NqVRBNBDlnRHqkbLOmc_E8uzfkNxtY"><title>關於資料集 1.1 版 | 開放台灣民間租屋資料</title><meta name="description" content="「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集，去除有著作權與隱私疑慮的資料後，以 CC0 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。"><link rel="canonical" href="https://rentalhouse.g0v.ddio.io/about-data-set/1.1/"><meta property="og:site_name" content="開放台灣民間租屋資料"><meta property="og:title" content="關於資料集 1.1 版"><meta property="og:description" content="「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集，去除有著作權與隱私疑慮的資料後，以 CC0 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。"><meta property="og:type" content="website"><meta property="og:url" content="https://rentalhouse.g0v.ddio.io/about-data-set/1.1/"><meta property="og:image" content="https://rentalhouse.g0v.ddio.io/imgs/og.png"><meta property="og:locale" content="zh_TW"><meta name="twitter:card" content="summary_large_image"><link rel="sitemap" href="/sitemap-index.xml"><link rel="alternate" type="application/rss+xml" title="開放台灣民間租屋資料" href="https://rentalhouse.g0v.ddio.io/rss.xml"><script>document.documentElement.classList.add('js')</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700;900&display=optional"><script data-goatcounter="https://twrh.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script><link rel="stylesheet" href="/_astro/Base.BdVnGTqf.css"></head><body class="flex min-h-screen flex-col"><header class="border-b-2 border-ink bg-paper"><div class="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-3"><a href="/" class="font-serif text-lg font-black tracking-wide text-ink">開放台灣民間租屋資料</a><nav class="flex flex-wrap gap-x-5 text-sm"><a href="/download" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">打包回家玩</a><a href="/about-data-set" class="py-1 hover:text-tile-deep hover:underline font-medium text-tile-deep underline decoration-tile decoration-2 underline-offset-4">關於資料集</a><a href="/data-quality" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">資料品質</a><a href="/blog" class="py-1 hover:text-tile-deep hover:underline text-ink-soft">部落格</a></nav></div></header><main class="mx-auto w-full max-w-6xl px-4 pb-16"><div class="flex gap-10"><nav class="sticky top-8 hidden max-h-[calc(100vh-4rem)] w-60 shrink-0 self-start overflow-y-auto pt-10 xl:block" aria-label="目次"><h2 class="font-serif text-lg font-bold">目次</h2><ul class="mt-2 border-l border-rule text-sm leading-relaxed"><!--[--><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#版本資訊">版本資訊</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#臉書租屋社團的資料">臉書租屋社團的資料</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#移除的欄位">移除的欄位</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#住宅與重複物件過濾條件">住宅與重複物件過濾條件</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#住宅的過濾條件">住宅的過濾條件</a></li><li><a class="pl-7 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#重複物件的過濾條件">重複物件的過濾條件</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#_metajson">_meta.json</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#資料集的限制">資料集的限制</a></li><li><a class="pl-3 block py-0.5 text-ink-soft hover:text-tile-deep hover:underline" href="#已知的問題">已知的問題</a></li><!--]--></ul></nav><article class="min-w-0 max-w-3xl flex-auto"><h1 class="mt-8 font-serif text-4xl font-black tracking-wide">關於資料集</h1><p class="mt-2 text-sm text-ink-soft">資料集版本<a href="/about-data-set/0.0" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.0</a><a href="/about-data-set/0.1" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.1</a><a href="/about-data-set/0.2" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.2</a><a href="/about-data-set/0.3" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">0.3</a><a href="/about-data-set/1.0" class="ml-2 font-mono underline-offset-2 text-ink-soft hover:underline">1.0</a><a href="/about-data-set/1.1" class="ml-2 font-mono underline-offset-2 font-medium text-tile-deep underline">1.1</a><a class="ml-2 text-ink-soft hover:underline" href="/about-data-set">版本沿革</a><a class="ml-2 text-ink-soft hover:underline" href="/about-data-set/fields">欄位總表</a></p><div class="mt-6"><div class="space-y-4 leading-relaxed"><p> 「開放民間租屋資料」希望提供對租屋議題有興趣的單位，一份長期、開放，而且詳細的租屋資料集， 去除有著作權與隱私疑慮的資料後，以 <a class="text-tile-deep underline" href="https://creativecommons.org/publicdomain/zero/1.0/deed.zh_TW" target="_blank" rel="noopener">CC0</a> 釋出，為台灣的租賃市場與居住議題建立研究的基礎資料。 </p><p> 本資料集的主要來源為<a class="text-tile-deep underline" href="https://rent.591.com.tw/" target="_blank" rel="noopener">591 租屋網</a>，2026 年 12 月起加入臉書租屋社團的公開貼文，後續也會持續擴充至其他租屋網與代管業者的公開資訊， 預計每月、每季、每年都會發佈一份該期間內曾經出現過的所有出租物件， 除了資料標準化外，不做額外的資料處理與刪減，希望盡量保持資料的原始狀態。 </p><p> 本資料集是以現狀提供，並在相關法律容許的最大範圍內，主張免除提供者所有的擔保責任， 包括但不限於合用性、正確性、權利瑕疵等，使用者並須為其後個案的使用情境自負其責，不得歸咎於提供者。 </p></div></div><div class="prose prose-neutral mt-8 max-w-none"><blockquote>
+<p>本版適用 <strong>2027 年 1 月起的資料</strong>，第一份 1.1 月包於 2027/02/01 發行。2026 年 12 月與 2026 年第四季的資料請見 <a href="/about-data-set/1.0">1.0 版</a>。</p>
+</blockquote>
+<h2 id="版本資訊">版本資訊</h2>
+<ol>
+<li>版本： 1.1</li>
+<li>發行日期： 2027/02/01</li>
+<li>適用範圍：2027 年 1 月月包起，以及之後的季包與年度包</li>
+<li>與 1.0 的差異：
+<ol>
+<li>新增資料來源「臉書租屋社團」，與 591 的刊登放在同一份檔案，以「租屋平台」欄區分，見<a href="#%E8%87%89%E6%9B%B8%E7%A7%9F%E5%B1%8B%E7%A4%BE%E5%9C%98%E7%9A%84%E8%B3%87%E6%96%99">臉書租屋社團的資料</a></li>
+<li>新增三個欄位，接在現有欄位之後：
+<ol>
+<li>「路名」：所在的路名，含段、不含巷弄與門牌。兩個平台都有</li>
+<li>「貼文內編號」：一則貼文招租多間時用來區分各間；591 的刊登一律是 <code>1</code></li>
+<li>「整層格局」：雅房、分租套房所在那一層的格局；591 的刊登是 <code>-</code></li>
+</ol>
+</li>
+<li>移除 1.0 停用的 14 個欄位，見<a href="#%E7%A7%BB%E9%99%A4%E7%9A%84%E6%AC%84%E4%BD%8D">移除的欄位</a>。其餘欄位的名稱、先後與意義不變，但排在這 14 欄之後的欄位位置會往前移，<strong>請用欄位名稱讀取，不要用第幾欄</strong></li>
+<li>591 的刊登，取值與消除重複的規則都和 1.0 相同</li>
+</ol>
+</li>
+</ol>
+<p>每個欄位的說明、臉書的列怎麼填、編碼表，都在<a href="/about-data-set/fields?v=1.1">欄位總表</a>。本頁只寫這一版改了什麼，以及使用前要知道的事。</p>
+<h2 id="臉書租屋社團的資料">臉書租屋社團的資料</h2>
+<p>來源是臉書上的租屋社團貼文，由合作的擷取端每天收集一次。兩個平台的資料性質不同，<strong>統計全表前請先依「租屋平台」分開</strong>。</p>
+<ol>
+<li><strong>一列是一則貼文裡的一個出租單位</strong>。一則貼文同時招租三間房，就是三列；591 則是一則刊登一列</li>
+<li><strong>欄位由語言模型從貼文原文抽取</strong>。貼文沒寫、或判斷不出來的欄位是 <code>-</code>，不會猜</li>
+<li><strong>每則貼文只追蹤三天</strong>，沒有成交訊號。「房屋出租狀態」的 <code>2</code> 只代表貼文自己寫了已出租，<code>1</code> 代表貼文在追蹤期間被移除</li>
+<li><strong>只收出租貼文</strong>。求租、售屋與其他貼文不收</li>
+<li><strong>不與 591 互相比對</strong>。同一間房子同時刊在 591 與臉書，會各有一列</li>
+<li>不公開的內容：貼文原文、作者姓名、照片、社團名稱。要申請才能加入的社團，貼文網址也不提供</li>
+<li>臉書的列只有部分欄位有值，沒有約略座標、建築類型、設備與家具、性別與身份限制等；哪些欄位有值見<a href="/about-data-set/fields?v=1.1">欄位總表</a></li>
+</ol>
+<h2 id="移除的欄位">移除的欄位</h2>
+<p>1.0 已標為停用、值一律是 <code>-</code> 的 14 欄，在 1.1 移除：</p>
+<ol>
+<li>附近有_學校？、附近有_公園？、附近有_百貨公司？、附近有_超商？、附近有_傳統市場？、附近有_夜市？、附近有_醫療機構？</li>
+<li>附近的捷運站數、附近的公車站數、附近的火車站數、附近的高鐵站數、附近的公共自行車數（實驗中）</li>
+<li>提供家具_桌子？、提供家具_椅子？</li>
+</ol>
+<h2 id="住宅與重複物件過濾條件">住宅與重複物件過濾條件</h2>
+<p>591 的刊登與 <a href="/about-data-set/1.0#%E4%BD%8F%E5%AE%85%E8%88%87%E9%87%8D%E8%A4%87%E7%89%A9%E4%BB%B6%E9%81%8E%E6%BF%BE%E6%A2%9D%E4%BB%B6">1.0 版</a>相同。以下是臉書的列。</p>
+<h3 id="住宅的過濾條件">住宅的過濾條件</h3>
+<ol>
+<li>物件類型為「其他」（店面、辦公等）的不收</li>
+<li>貼文多半不寫建築類型、樓高與坪數，沒寫不算不合格；有寫的話，上限與 591 相同（樓高與樓層 &lt; 90、坪數 &lt; 500、每坪租金 &lt; 15000）</li>
+<li>判斷不出物件類型的出租單位照收</li>
+</ol>
+<h3 id="重複物件的過濾條件">重複物件的過濾條件</h3>
+<p>業者常把同一間房重複貼到多個社團，或隔幾天換個說法、調個價再貼一次。「重複物件群組編碼」相同的列視為同一間：</p>
+<ol>
+<li><strong>貼文有寫房號，也有寫路名</strong>：同一個發文帳號、同一個行政區、同一條路上的同一個房號，視為同一間。文字改了、價格調了也認得出來；不同帳號貼的不合併</li>
+<li><strong>缺房號或路名</strong>：只有貼文文字完全相同時，同一個位置的出租單位才視為同一間</li>
+<li>臉書的列只在臉書內部合併，不會和 591 的刊登併在一起</li>
+</ol>
+<p>合併後各欄位的取值與 <a href="/about-data-set/1.0#%E9%87%8D%E8%A4%87%E7%89%A9%E4%BB%B6%E7%9A%84%E9%81%8E%E6%BF%BE%E6%A2%9D%E4%BB%B6">1.0 版</a>相同：月租金取最常見的值，另有最低、最高月租金與重複物件數。</p>
+<h2 id="_metajson">_meta.json</h2>
+<p>與 1.0 相同，<code>dataset_version</code> 為 <code>1.1</code>。<code>vendors</code> 裡臉書租屋社團的條目多兩個鍵：</p>
+<table>
+<thead>
+<tr>
+<th>鍵</th>
+<th>內容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>posts</code></td>
+<td>這些列來自幾則貼文</td>
+</tr>
+<tr>
+<td><code>packs</code></td>
+<td>收進這包的每日資料，第一天與最後一天</td>
+</tr>
+</tbody>
+</table>
+<h2 id="資料集的限制">資料集的限制</h2>
+<p>與 <a href="/about-data-set/1.0#%E8%B3%87%E6%96%99%E9%9B%86%E7%9A%84%E9%99%90%E5%88%B6">1.0 版</a>相同，另有：</p>
+<ol>
+<li>地址：只提供路名（不含巷弄與門牌）與平台給的約略座標；臉書的列沒有座標</li>
+<li>臉書貼文每天只收集一次，當天貼出又刪除的貼文可能收不到</li>
+<li>某一天的貼文若在出貨時還沒整理完，那一天不會收進月包，並寫在 <code>_meta.json</code> 的 <code>known_issues</code></li>
+</ol>
+<h2 id="已知的問題">已知的問題</h2>
+<p><a href="/about-data-set/1.0#%E5%B7%B2%E7%9F%A5%E7%9A%84%E5%95%8F%E9%A1%8C">1.0 版的已知問題</a>仍然適用。臉書的列另有：</p>
+<ol>
+<li>貼文沒寫房號時，「貼文內編號」只是貼文裡出現的順序，代表一個價位，不是可以指認的房間；貼文被編輯後順序可能改變。</li>
+<li>同一段文字請語言模型重新抽取，次要欄位可能有小幅差異。</li>
+<li>2026 年 12 月的臉書資料是<a href="/blog/post/2026-dec-release/">搶先試用版</a>，沒有「路名」，重複物件只認文字完全相同的貼文，不能直接和 1.1 的資料相接。</li>
+<li>591 的「路名」取自平台列表頁顯示的地址，少數只寫巷名或村里名的刊登為 <code>-</code>。</li>
+<li>這一版移除了 14 個欄位，照<a href="/about-data-set">版本號的規則</a>本該進主版號。這些欄位自 2021 年起就沒有資料，1.0 也已預告於 1.1 移除，所以這次是例外；之後移除欄位一律進主版號。</li>
+</ol>
+</div></article></div></main><footer class="mt-auto border-t border-rule bg-terrazzo"><div class="mx-auto max-w-6xl px-4 py-6 text-sm leading-relaxed text-ink-soft"><p>本網站的所有資料，除另外註明，皆以<a class="text-tile-deep underline" href="https://creativecommons.org/publicdomain/zero/1.0/deed.zh_TW" target="_blank" rel="noopener">CC0</a>拋棄一切著作相關權利，提供公眾使用。</p><p class="mt-1">若有使用上的疑問，歡迎於網站留言、<a class="text-tile-deep underline" href="mailto:open-tw-rental-house@ddio.io">來信</a>，或至<a class="text-tile-deep underline" href="https://github.com/g0v/tw-rental-house-data" target="_blank" rel="noopener">專案頁面</a>詢問。</p></div></footer></body></html>
