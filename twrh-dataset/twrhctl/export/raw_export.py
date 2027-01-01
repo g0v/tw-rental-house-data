@@ -147,6 +147,7 @@ class RawExport(Export):
             if schema == '1.1':
                 # 1.1：1.0 預告過的 14 個停用欄移除，後面加臉書帶進來的三欄（schema11.py）
                 from . import schema11
+                self.extra_columns.extend(schema11.SNAPSHOT_COLUMNS)
                 self.headers = [h for h in self.headers if not h.deprecated]
                 self.headers.extend(schema11.new_fields())
         elif schema != '0.3':

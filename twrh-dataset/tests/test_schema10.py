@@ -325,6 +325,12 @@ class Schema11Tests(ExportTests):
         for old, new in zip(rows10, rows11):
             self.assertEqual([new[name] for name in kept], [old[name] for name in kept])
             self.assertEqual((new['貼文內編號'], new['整層格局'], new['路名']), ('1', '-', '-'))
+        from twrhctl.export import schema11
+        for address, road in (('松山區-八德路３段', '八德路三段'), ('板橋區-文化路249巷', '文化路'),
+                              ('三重區-中正北路428巷7弄', '中正北路'), ('前鎮區-凱旋四路512號', '凱旋四路'),
+                              ('西屯區-台灣大道三段', '台灣大道三段'), ('北屯區-松順一街135巷', '松順一街'),
+                              ('西屯區-福上巷235弄', None), ('下營區-開化村158號', None), (None, None)):
+            self.assertEqual(schema11.road_of(address), road)
         meta = schema10.build_meta('raw', '2026-12', ts(3), tool.vendor_stats, tool.headers, version='1.1')
         self.assertEqual((meta['dataset_version'], meta['schema_url'][-4:]), ('1.1', '/1.1'))
         self.assertEqual({f['status'] for f in meta['fields'].values()}, {'stable', 'experimental'})
@@ -385,6 +391,12 @@ class Schema11Tests(ExportTests):
                          ('p1-A', '臉書租屋社團', 'A', '八德路四段', '1.5'))
         self.assertEqual((fb['物件類型'], fb['約略地點_x'], fb['月租金']), ('9', '-', '9500'))
         self.assertEqual(len(set(len(r) for r in rows)), 1)
+
+    def test_1_1_591_rows_carry_the_road_from_the_list_address(self):
+        write_snapshot(self.base, '2026-12-02', [
+            snapshot_row('100', date='2026-12-02', rough_address='松山區-八德路四段91巷', last_seen_at=ts(2))])
+        _tool, _head, rows = self.export('1.1')
+        self.assertEqual({r['物件編號']: r['路名'] for r in rows}['100'], '八德路四段')
 
     def test_1_1_without_facebook_says_so(self):
         meta, stats, _rows = self.run_command(None)

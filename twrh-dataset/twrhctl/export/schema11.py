@@ -2,11 +2,13 @@
 
 與 1.0 的差別：
 - 1.0 標為停用的 14 欄移除（其餘欄位名稱、順序不變）。
-- 後面加三欄：貼文內編號（591 的列恆為 1）、整層格局、路名（591 的列恆為 `-`）。
+- 後面加三欄：貼文內編號（591 的列恆為 1）、整層格局（591 的列恆為 `-`）、路名（兩個平台都有：
+  591 取自列表頁的地址、截到路街與段；臉書取自貼文）。
 - 臉書租屋社團的列接在 591 的列之後，同一份 CSV，以「租屋平台」區分；列由 fbrental/preview.py 產生。
 '''
 import csv
 import json
+import re
 
 from .field import Field
 
@@ -23,7 +25,7 @@ FB_KNOWN_ISSUES = [
 
 
 def new_fields():
-    '''1.1 新增欄位，接在 1.0 的新增欄位之後。591 的列：貼文內編號＝1，其餘 `-`。'''
+    '''1.1 新增欄位，接在 1.0 的新增欄位之後。591 的列：貼文內編號＝1、整層格局 `-`、路名見 road_of。'''
     return [
         Field('unit_key', '貼文內編號', source='x_unit_key'),
         Field('flat_layout', '整層格局', source='x_flat_layout'),
@@ -34,9 +36,28 @@ def new_fields():
 NEW_NAMES = tuple(f.zh for f in new_fields())
 
 
-def decorate_row(row):
-    '''591 的列：一個刊登就是一個出租單位。'''
+SNAPSHOT_COLUMNS = ('rough_address',)     # 1.1 多讀的 snapshot 欄
+_BEFORE_NUMBER = re.compile(r'^[^0-9０-９]+')
+_ROAD = re.compile(r'^.*(?:路|街|大道)(?:[一二三四五六七八九十]+段)?')
+
+
+def road_of(rough_address):
+    '''591 列表頁的地址（「松山區-八德路三段」「板橋區-文化路249巷」）→ 路名（含段）。
+    巷、弄、門牌一律截掉（地址模糊原則）；只有巷名或村里名、沒有路街的回 None。'''
+    if not rough_address:
+        return None
+    from fbrental import preview
+    # 先統一寫法（全形轉半形、「3段」寫成「三段」），再從第一個數字截斷
+    text = preview.normalize_road(rough_address.split('-', 1)[-1])
+    head = _BEFORE_NUMBER.match(text or '')
+    road = _ROAD.match(head.group(0)) if head else None
+    return road.group(0) if road else None
+
+
+def decorate_row(row, raw):
+    '''591 的列：一個刊登就是一個出租單位；路名取自列表頁的地址。'''
     row['x_unit_key'] = 1
+    row['x_road_name'] = road_of(raw.get('rough_address'))
     return row
 
 
