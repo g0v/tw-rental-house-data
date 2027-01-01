@@ -352,17 +352,20 @@
 <p>儘管如此，由於 ddio 接下來還是有各種想做的事，無法專職維護這個資料集，因此除了盡力確保爬蟲機器人的健康狀態外，並無法確保所有問題，都能馬上得到解決。</p>
 <p>新版的爬蟲，從 2021-11 運作至今，已經將近一年，目前為止尚未發現其他重大問題，但為了使專案能夠持續運作，也歡迎對於資料狀況、爬蟲狀況自動監測有興趣的人，來<a href="mailto:hi@ddio.io">聯絡 ddio</a>，或是到 <a href="https://github.com/g0v/tw-rental-house-data/issues">Github</a>提議。</p>
 </div><div class="mt-4 flex flex-wrap justify-between gap-3 text-sm text-ink-soft"><div class="flex gap-4"><span itemprop="author" itemscope itemtype="http://schema.org/Person">✍️ <span itemprop="name">ddio</span></span><time itemprop="datePublished dateModified" datetime="2022-09-11T00:00:00.000Z" class="font-mono">2022/09/11</time></div><span>🏷️ <span class="inline-flex flex-wrap gap-x-2 gap-y-1"><!--[--><a class="text-tile-deep underline decoration-rule underline-offset-2 hover:decoration-tile" href="/blog/tag/資料品質/">資料品質</a><a class="text-tile-deep underline decoration-rule underline-offset-2 hover:decoration-tile" href="/blog/tag/591租屋網/">591租屋網</a><!--]--></span></span></div><span itemprop="publisher" itemscope itemtype="https://schema.org/Organization"><meta itemprop="name" content="開放台灣民間租屋資料"></span></article><section class="mt-12 border-t border-rule pt-6"><h2 class="font-serif text-xl font-bold">留言</h2><div id="cusdis_thread" class="mt-4" data-host="https://cusdis.com" data-app-id="8887d91e-674e-4197-a72a-67f0cd741429" data-page-id="/blog/post/data-issue-2021-01/" data-page-url="https://rentalhouse.g0v.ddio.io/blog/post/data-issue-2021-01/" data-page-title="2021 591 改版影響評估（2021-01 號爬蟲錯誤）"></div><p id="cusdis_fallback" class="mt-4 text-ink-soft" hidden>留言服務暫時無法使用。有問題或想法，歡迎到<a class="underline" href="https://github.com/g0v/tw-rental-house-data/issues">GitHub</a>開 issue 告訴我們。</p><script>
-        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，8 秒內沒收到就顯示替代說明
+        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，5 秒內沒收到就收起留言框、顯示替代說明
         ;(function () {
           var note = document.getElementById('cusdis_fallback')
+          var thread = document.getElementById('cusdis_thread')
           var timer = setTimeout(function () {
             note.hidden = false
-          }, 8000)
+            thread.hidden = true
+          }, 5000)
           window.addEventListener('message', function (e) {
             try {
               if (JSON.parse(e.data).from === 'cusdis') {
                 clearTimeout(timer)
                 note.hidden = true
+                thread.hidden = false
               }
             } catch (err) {}
           })

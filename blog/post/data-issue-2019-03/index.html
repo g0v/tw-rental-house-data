@@ -23,17 +23,20 @@
 </li>
 </ul>
 </div><div class="mt-4 flex flex-wrap justify-between gap-3 text-sm text-ink-soft"><div class="flex gap-4"><span itemprop="author" itemscope itemtype="http://schema.org/Person">✍️ <span itemprop="name">ddio</span></span><time itemprop="datePublished dateModified" datetime="2019-12-09T00:00:00.000Z" class="font-mono">2019/12/09</time></div><span>🏷️ <span class="inline-flex flex-wrap gap-x-2 gap-y-1"><!--[--><a class="text-tile-deep underline decoration-rule underline-offset-2 hover:decoration-tile" href="/blog/tag/資料品質/">資料品質</a><a class="text-tile-deep underline decoration-rule underline-offset-2 hover:decoration-tile" href="/blog/tag/591租屋網/">591租屋網</a><!--]--></span></span></div><span itemprop="publisher" itemscope itemtype="https://schema.org/Organization"><meta itemprop="name" content="開放台灣民間租屋資料"></span></article><section class="mt-12 border-t border-rule pt-6"><h2 class="font-serif text-xl font-bold">留言</h2><div id="cusdis_thread" class="mt-4" data-host="https://cusdis.com" data-app-id="8887d91e-674e-4197-a72a-67f0cd741429" data-page-id="/blog/post/data-issue-2019-03/" data-page-url="https://rentalhouse.g0v.ddio.io/blog/post/data-issue-2019-03/" data-page-title="第 2019-03 號爬蟲錯誤說明"></div><p id="cusdis_fallback" class="mt-4 text-ink-soft" hidden>留言服務暫時無法使用。有問題或想法，歡迎到<a class="underline" href="https://github.com/g0v/tw-rental-house-data/issues">GitHub</a>開 issue 告訴我們。</p><script>
-        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，8 秒內沒收到就顯示替代說明
+        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，5 秒內沒收到就收起留言框、顯示替代說明
         ;(function () {
           var note = document.getElementById('cusdis_fallback')
+          var thread = document.getElementById('cusdis_thread')
           var timer = setTimeout(function () {
             note.hidden = false
-          }, 8000)
+            thread.hidden = true
+          }, 5000)
           window.addEventListener('message', function (e) {
             try {
               if (JSON.parse(e.data).from === 'cusdis') {
                 clearTimeout(timer)
                 note.hidden = true
+                thread.hidden = false
               }
             } catch (err) {}
           })
