@@ -38,9 +38,9 @@ const rowSchema = z
   data_ver: z.string(),
   // 年度資料固定為 '1'；季為 1–4、月為 1–12，皆無前導零
   time: z.string().regex(/^\d{1,2}$/),
-  // 固定兩種以外的值＝額外列（例如其他平台的預覽資料集），type 就是「內容」欄顯示的文字。
+  // 固定兩種以外的值＝額外列（例如其他平台的搶先試用版），type 就是「內容」欄顯示的文字。
   // 額外列排在同期間（time）的固定列之後，檔案必須給完整網址；
-  // 預覽資料集的 data_ver 寫「1.0 預覽」這種「依據版本＋階段」的形式。
+  // 搶先試用版的 data_ver 寫「1.0 搶先試用版」這種「依據版本＋階段」的形式。
   type: z.string().min(1),
   total_count: z.number().int().nonnegative(),
   sources: z.array(sourceSchema).min(1),

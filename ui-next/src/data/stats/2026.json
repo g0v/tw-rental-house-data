@@ -427,9 +427,9 @@
     },
     {
       "schema_ver": "1.0.0",
-      "data_ver": "1.0 預覽",
+      "data_ver": "1.0 搶先試用版",
       "time": "12",
-      "type": "臉書租屋社團（預覽）",
+      "type": "臉書租屋社團（搶先試用版）",
       "total_count": 38462,
       "sources": [
         {
@@ -444,7 +444,7 @@
           "download_url": "https://twrh.s3.ap-northeast-3.amazonaws.com/2026/%5B202612%5D%5BCSV%5D%5BPreview%5D%20TW-Rental-Data.zip"
         }
       ],
-      "comment": "預覽資料集，欄位與規則還可能調整，使用前請見[釋出說明](/blog/post/2026-dec-release/)"
+      "comment": "搶先試用版，欄位與規則還可能調整，使用前請見[釋出說明](/blog/post/2026-dec-release/)"
     }
   ]
 }
