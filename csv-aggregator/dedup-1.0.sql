@@ -5,6 +5,11 @@
 -- 月租金不在鍵裡：同一物件由不同刊登者以不同價格刊登是常態——「月租金」出常見值，
 -- 另出最低／最高；其餘欄位出群組內的常見值，計數類取最大。
 -- 輸入：dedup-in.csv（單月＝月包的 raw csv；跨月＝merge-raw-1.0.sql 的結果）
+-- 同一個刊登者、條件相同但租金不同的，當成不同間（2027-01-01 晚拍板）：同一群裡同一位刊登者
+-- 曾經同時在架、租金不同的刊登（同棟同層同坪的不同房間），他在這一群的刊登按租金分開，
+-- 各成一列；「重複物件群組編碼」欄仍出原編碼，所以拆開的幾列編碼相同。不同刊登者開價不同
+-- （屋主與仲介）、先後刊登價格不同（降價重刊）、同價重複刊登，都照舊合併。
+-- 12 月實測：1,115 群受影響、多 1,486 列；照片驗證見 docs/schema-1.0-draft.md §3.7。
 SET format_csv_null_representation = '-';
 -- 可重現：單執行緒，「常見值」（anyHeavy）不隨讀檔切塊而變
 SET max_threads = 1;
@@ -16,6 +21,23 @@ SET prefer_column_name_to_alias = 1;
 -- 新欄位不靠取樣推型別：稀疏欄（每度電價 2%）與跨月才出現值的欄（刊登時間、照片數）
 -- 用前幾萬列推會推錯或兩個月推出不同型別
 SET schema_inference_hints = '"刊登平台刊登時間" Nullable(String), "首見月租金" Nullable(Int64), "價格變動次數" Nullable(Int64), "在架天數" Nullable(Int64), "重複物件群組編碼" Nullable(String), "照片數" Nullable(Int64), "電費計價方式" Nullable(Int64), "每度電價" Nullable(Float64), "水費計價方式" Nullable(Int64), "收取服務費？" Nullable(String), "仲介服務費（月數）" Nullable(Float64), "最短租期（月）" Nullable(Float64), "身份要求" Nullable(String), "法定用途" Nullable(Int64), "裝潢程度" Nullable(Int64), "建物面積" Nullable(Float64), "可報稅？" Nullable(String), "可入籍？" Nullable(String), "接受租金補貼？" Nullable(String), "社會住宅？" Nullable(String), "平台標籤" Nullable(String), "物件網址" Nullable(String), "仲介資訊" Nullable(String), "刊登者編碼" Nullable(String)';
+
+-- 先把要拆的（群組編碼, 刊登者）另存一份，主查詢照原樣讀檔：兩段分開，主查詢的讀檔順序與
+-- 記憶體用量不受影響（anyHeavy 的常見值看順序，季包會溢寫磁碟）
+with residential as (
+  select "重複物件群組編碼", "刊登者編碼", "月租金", "租屋平台", "物件首次發現時間", "物件最後更新時間"
+  from file('dedup-in.csv', CSVWithNames)
+  where "建築類型" in (0, 1, 2) and "物件類型" in (0, 1, 2, 3, 4) and "建物樓高" < 90
+and "所在樓層" < 90 and "坪數" < 500 and "每坪租金（含管理費與停車費）" < 15000
+)
+  select distinct a."重複物件群組編碼", a."刊登者編碼"
+  from residential a inner join residential b
+    on a."重複物件群組編碼" = b."重複物件群組編碼" and a."刊登者編碼" = b."刊登者編碼"
+  where a."月租金" != b."月租金"
+    -- 同時在架＝在架期間至少重疊一整天；前一則下架當天接著重刊的不算
+    and substring(toString(a."物件首次發現時間"), 1, 10) < substring(toString(b."物件最後更新時間"), 1, 10)
+    and substring(toString(b."物件首次發現時間"), 1, 10) < substring(toString(a."物件最後更新時間"), 1, 10)
+into outfile 'result/split-listers.csv' format CSVWithNames;
 
 select
 any("重複物件群組編碼") "重複物件群組編碼",
@@ -120,7 +142,13 @@ anyHeavy("平台標籤") "平台標籤"
 from file('dedup-in.csv', CSVWithNames)
 where "建築類型" in (0, 1, 2) and "物件類型" in (0, 1, 2, 3, 4) and "建物樓高" < 90
 and "所在樓層" < 90 and "坪數" < 500 and "每坪租金（含管理費與停車費）" < 15000
-group by if("重複物件群組編碼" is null, concat('id:', toString("物件編號")), "重複物件群組編碼")
+group by multiIf(
+  "重複物件群組編碼" is null, concat('id:', toString("物件編號")),
+  ("重複物件群組編碼", "刊登者編碼") in (
+    select "重複物件群組編碼", "刊登者編碼" from file('result/split-listers.csv', CSVWithNames,
+      '"重複物件群組編碼" Nullable(String), "刊登者編碼" Nullable(String)')),
+    concat("重複物件群組編碼", '|', "刊登者編碼", '|', toString("月租金")),
+  "重複物件群組編碼")
 order by "重複物件數" desc, "最大物件編號" desc
 into outfile 'result/deduplicated.csv' format CSVWithNames;
 
