@@ -342,8 +342,19 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual((first['縣市'], first['鄉鎮市區'], first['物件類型']), (11, 1105, 3))
         self.assertEqual((first['押金金額'], first['刊登者類型'], first['約略地點_x']), (19000, 3, '-'))
         self.assertEqual((second['物件編號'], second['物件類型'], second['月租金'], second['押金金額']),
-                         ('p1-#2', 8, '-', '-'))
+                         ('p1-#2', 9, '-', '-'))
         self.assertNotEqual(first['重複物件群組編碼'], second['重複物件群組編碼'])
+
+    def test_layout_codes_and_url_only_for_public_groups(self):
+        post = dict(self.post, flat_n_bedroom=3, flat_n_living_room=1, flat_n_bathroom=2,
+                    units=[dict(self.post['units'][0], n_bedroom=1)])
+        headers = self.HEADERS + ['物件網址', '格局編碼（陽台/衛浴/房/廳）']
+        rows, _ = self.preview.rows(headers, {'p1': dict(self.raw, poster_expectation='open_apply')}, [post],
+                                    self.regions)
+        row = dict(zip(headers + list(self.preview.EXTRA_HEADERS), rows[0]))
+        self.assertEqual((row['格局編碼（陽台/衛浴/房/廳）'], row['整層格局'], row['物件網址']),
+                         ('_00000100', '_00020301', '-'))
+        self.assertEqual(self.preview.layout_code(None, None, None, None), '-')
 
     def test_screened_group_and_non_rental_are_left_out(self):
         _, stats = self.rows(raws={'p1': dict(self.raw, poster_expectation='screened')})

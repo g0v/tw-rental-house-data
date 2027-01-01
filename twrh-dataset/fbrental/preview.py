@@ -2,7 +2,7 @@
 
 一列＝一則出租貼文中的一個出租單位。欄位表＝1.0 的欄位表（由呼叫端給，通常讀自已發布的 1.0 月包）
 ＋ EXTRA_HEADERS。臉書貼文沒有的欄位一律 '-'。不公開的東西不進列：原文、作者姓名、照片、社團。
-編碼沿用 1.0 的編碼表；1.0 沒有的值另加編碼（EXTRA_CODES），隨預覽包的編碼表一起出。'''
+編碼沿用 1.0 的編碼表（2027-01-01 為臉書資料加了物件類型 9＝套房、刊登者類型 3＝房客）。'''
 import hashlib
 import json
 
@@ -11,15 +11,13 @@ from fbrental import units as unit_ids
 VENDOR = '臉書租屋社團'
 EXTRA_HEADERS = ('貼文內編號', '整層格局')
 PUBLISHABLE = ('public', 'open_apply')     # screened：只進內部，不逐筆公開
+URL_PUBLIC = ('public',)                   # 要申請才能加入的社團：列照出，貼文網址不出
 EMPTY = '-'
 UNKNOWN = 65535
 
 PROPERTY_TYPE = {'整層住家': 0, '獨立套房': 1, '分租套房': 2, '雅房': 3, '車位': 4, '其他': 5,
-                 '店面': 5, '辦公': 5, '套房': 8}
+                 '店面': 5, '辦公': 5, '套房': 9}
 POSTER_TYPE = {'屋主': 0, '仲介業者': 2, '房客': 3}
-# 編碼表要補的列：{編碼表檔名: [(編碼, 代表)]}
-EXTRA_CODES = {'編碼表.物件類型.csv': [(8, '套房（未註明獨立或分租）')],
-               '編碼表.刊登者類型.csv': [(3, '房客')]}
 ELECTRICITY_EXTRA = {'含電': 'F', '台電': 'T', '非台電定額': 'T', '依帳單分攤': 'T', '另計未具名': 'T'}
 ELECTRICITY_TYPE = {'台電': 1, '依帳單分攤': 2, '非台電定額': 3, '含電': 0, '另計未具名': 0, '未提': 0}
 CLOSED_STATUS = 1       # 已消失：貼文被移除或標為無法提供
@@ -37,6 +35,14 @@ def _num(value):
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return value
+
+
+def layout_code(balcony, bathroom, bedroom, living_room):
+    '''1.0「格局編碼」的寫法：_ ＋ 陽台／衛浴／房／廳各兩碼。貼文沒寫的項目記 00；全都沒寫回 '-'。'''
+    parts = (balcony, bathroom, bedroom, living_room)
+    if all(p is None for p in parts):
+        return EMPTY
+    return '_' + ''.join('{:02d}'.format(int(p or 0)) for p in parts)
 
 
 def _time(iso):
@@ -73,12 +79,10 @@ def unit_row(raw, post, unit, unit_key, regions, first_seen=None, last_seen=None
         status = CLOSED_STATUS
     else:
         status = 0
-    flat = [(post.get('flat_n_bedroom'), '房'), (post.get('flat_n_living_room'), '廳'),
-            (post.get('flat_n_bathroom'), '衛')]
     return {
         '物件編號': unit_ids.house_id(raw['post_id'], unit_key),
         '租屋平台': VENDOR,
-        '物件網址': raw['permalink'],
+        '物件網址': raw['permalink'] if raw.get('poster_expectation') in URL_PUBLIC else EMPTY,
         '物件首次發現時間': _time(first_seen),
         '物件最後更新時間': _time(last_seen or first_seen),
         '縣市': city,
@@ -98,6 +102,8 @@ def unit_row(raw, post, unit, unit_key, regions, first_seen=None, last_seen=None
         '衛浴數': _num(unit.get('n_bathroom')),
         '房數': _num(unit.get('n_bedroom')),
         '客廳數': _num(unit.get('n_living_room')),
+        '格局編碼（陽台/衛浴/房/廳）': layout_code(None, unit.get('n_bathroom'), unit.get('n_bedroom'),
+                                         unit.get('n_living_room')),
         '額外費用_電費？': ELECTRICITY_EXTRA.get(post.get('electricity_type'), EMPTY),
         '刊登者類型': POSTER_TYPE.get(post.get('poster_type'), UNKNOWN),
         '刊登者編碼': short_hash('fb', raw['author_id']),
@@ -107,7 +113,9 @@ def unit_row(raw, post, unit, unit_key, regions, first_seen=None, last_seen=None
         '電費計價方式': ELECTRICITY_TYPE.get(post.get('electricity_type'), EMPTY),
         '每度電價': _num(post.get('electricity_per_kwh')),
         '貼文內編號': unit_key,
-        '整層格局': ''.join('{}{}'.format(_num(n), label) for n, label in flat if n is not None) or EMPTY,
+        # 雅房、分租套房所在那一層的格局，寫法同格局編碼
+        '整層格局': layout_code(None, post.get('flat_n_bathroom'), post.get('flat_n_bedroom'),
+                            post.get('flat_n_living_room')),
     }
 
 

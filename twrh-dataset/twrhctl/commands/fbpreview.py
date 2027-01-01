@@ -23,6 +23,8 @@ KNOWN_ISSUES = [
     '欄位由語言模型自貼文原文抽取，判不出的留空；同一段文字重抽，次要欄位可能有小幅差異',
     '每則貼文只追蹤三天，沒有成交訊號；「房屋出租狀態」的 2 只代表貼文自己寫已出租',
     '貼文沒寫房號時，「貼文內編號」是貼文裡出現的順序，只代表一個價位，不是可指認的房間',
+    '格局編碼與整層格局：貼文沒寫的項目（含陽台）記為 00',
+    '要申請才能加入的社團，貼文網址不出',
     '「首見月租金」「價格變動次數」「在架天數」本期不出值',
 ]
 
@@ -90,7 +92,6 @@ class Command(BaseCommand):
             'rows': stats['rows'],
             'based_on': '1.0',
             'extra_fields': list(preview.EXTRA_HEADERS),
-            'extra_codes': {name: [list(pair) for pair in pairs] for name, pairs in preview.EXTRA_CODES.items()},
             'known_issues': KNOWN_ISSUES,
         }
         os.makedirs(options['out'], exist_ok=True)
@@ -103,11 +104,6 @@ class Command(BaseCommand):
             for path in sorted(glob.glob(os.path.join(book, '*.csv'))):
                 with open(path, encoding='utf-8') as f:
                     text = f.read()
-                extra = preview.EXTRA_CODES.get(os.path.basename(path)) or []
-                if extra and not text.endswith('\n'):
-                    text += '\n'
-                for code, label in extra:
-                    text += '{},{},{}\n'.format(code, label, '預覽')
                 z.writestr('tw-rental-data/編碼表/' + os.path.basename(path), text)
         self.stdout.write('{} 天日包（{}–{}）：{}'.format(len(dates), dates[0], dates[-1],
                                                    json.dumps(stats, ensure_ascii=False)))

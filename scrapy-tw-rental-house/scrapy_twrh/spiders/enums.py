@@ -33,12 +33,14 @@ class PropertyType(IntEnum):
     倉庫 = 6
     場地 = 7
     攤位 = 8
+    套房 = 9     # 只寫「套房」、沒說獨立或分租（臉書租屋社團，2027-01）
 
 
 class ContactType(IntEnum):
     屋主 = 0
     代理人 = 1
     房仲 = 2
+    房客 = 3     # 原房客找人接手或分租（臉書租屋社團，2027-01）
 
 
 class DepositType(IntEnum):
