@@ -43,7 +43,8 @@ def _plain(value, max_cell):
 
 class Engine:
     def __init__(self, root, codes_dir, *, s3_region=None, max_rows=200, hard_max_rows=2000,
-                 timeout=60, max_cell=4000, max_chars=80000, memory_limit='2GB', threads=2):
+                 timeout=60, max_cell=4000, max_chars=80000, memory_limit='2GB', threads=2,
+                 extension_dir=None, scratch_dir=None):
         self.root = root.rstrip('/')
         self.codes_dir = codes_dir
         self.s3_region = s3_region
@@ -54,6 +55,8 @@ class Engine:
         self.max_chars = max_chars
         self.memory_limit = memory_limit
         self.threads = threads
+        self.extension_dir = extension_dir
+        self.scratch_dir = scratch_dir
         self.con = None
         self.tables = {}      # 表名 → 說明
         self.missing = {}     # 表名 → 為什麼沒有
@@ -63,9 +66,16 @@ class Engine:
         return self.root.startswith('s3://')
 
     def open(self):
-        con = duckdb.connect(config={'threads': self.threads, 'memory_limit': self.memory_limit})
+        config = {'threads': self.threads, 'memory_limit': self.memory_limit}
+        if self.extension_dir:      # Lambda：extension 在 image 裡，不下載
+            config['extension_directory'] = self.extension_dir
+        if self.scratch_dir:        # Lambda 只有 /tmp 可寫（大查詢的暫存）
+            config['temp_directory'] = self.scratch_dir
+            config['home_directory'] = self.scratch_dir
+        con = duckdb.connect(config=config)
         if self.is_s3:
             con.execute('load httpfs')
+            con.execute('load aws')
             region = f", region '{self.s3_region}'" if self.s3_region else ''
             con.execute(f'create secret (type s3, provider credential_chain{region})')
         con.execute(f"set allowed_directories = ['{self.root}/']")

@@ -17,6 +17,7 @@ Language: project docs and comments are primarily in Traditional Chinese (zh-TW)
 | `scrapy-twrh-example/` | Example spiders showing package usage (local path dep on the core package) | Python, Poetry |
 | `ui-next/` | Public website (rentalhouse.g0v.ddio.io) | Astro 7, Vue 3, Tailwind 4 |
 | `csv-aggregator/` | Merge/dedup monthly CSV ZIPs into quarterly/yearly | Bash, Clickhouse local |
+| `ask-twrh/` | 問問開租：給合作夥伴的分析工具（`docs/ask-twrh-plan.md`）；目前有 `dataquery/`＝唯讀查工作 bucket 的 MCP 端點（Lambda） | Python, DuckDB |
 
 ## First-Time Setup
 
@@ -80,6 +81,7 @@ poetry run python -m twrhctl notify --text …     # Slack 通知（publish.sh �
 poetry run python -m twrhctl fbingest [--dry-run]  # 臉書租屋社團日包（上游代理人每天丟進 incoming/fb-rental/）：驗過才複製到 raw/fb-rental/<date>.zip，不覆寫
 poetry run python -m twrhctl fbextract --date …    # 日包貼文 → 結構化欄位（Haiku、Batches API、跨日快取；需 ANTHROPIC_API_KEY 與 `poetry install --with fb`）；
 poetry run python -m twrhctl fbdaily [--dry-run]   # 雲上無人值守版（排程 09:30／14:30，task 家族 twrh-fb）：fbingest → 最近 3 包沒抽的抽取 → 結果上 fbrental/extract/<包名>/；綠燈不出聲，出事才 Slack
+                                                 #   另把每個已歸檔的包轉成可查詢的表 fbrental/posts/<包名>/{raw,heat}.parquet（ask-twrh 讀；不覆寫）
 poetry run python -m twrhctl fbcost [--by daily|weekly|monthly]   # 抽取花費表（估算）：讀 fbrental/extract/*/summary.json 的用量與 cost_usd
                                                  #   heat 裡文字被改過的舊貼文一起重抽（edited=true）；臉書的「（無法提供）」前綴記成 listing_unavailable
 
@@ -110,6 +112,15 @@ npm run build                 # Static build to dist/ (gh-pages deploy)
 npm run check                 # astro check (type check, also run in CI)
 node scripts/check-urls.mjs   # URL 保留清單驗收（CI 會擋，改路由前先跑）
 ```
+
+### ask-twrh（資料查詢）
+```bash
+cd ask-twrh
+python -m venv .venv && .venv/bin/pip install -r dataquery/requirements.txt
+.venv/bin/python -m unittest discover -s tests -t .
+```
+資料表定義與給分析員看的說明在 `dataquery/catalog.py`；安全邊界（只收單句 SELECT、鎖定後只讀得到資料位置）在
+`dataquery/engine.py`，改動要跑測試。雲上資源在 `twrh-dataset/devop/aws/ask_twrh.tf`。
 
 ### csv-aggregator
 Needs `clickhouse local` on PATH.

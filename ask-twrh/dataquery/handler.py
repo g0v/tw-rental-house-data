@@ -4,6 +4,8 @@
 - ASK_TWRH_ROOT：資料位置（s3://<工作 bucket>，或本機鏡像目錄）
 - ASK_TWRH_CODES_DIR：編碼表目錄（image 裡帶一份）
 - ASK_TWRH_TOKEN：呼叫端要帶的密鑰（Authorization: Bearer …）。沒設就一律拒絕。
+- ASK_TWRH_TOKEN_PARAM：改從 SSM Parameter Store 讀密鑰（雲上用這個；值由維護者填）。
+  還是佔位值 CHANGEME＝當成沒設，一律拒絕。
 '''
 import base64
 import hmac
@@ -25,6 +27,8 @@ def get_engine():
             s3_region=os.environ.get('ASK_TWRH_S3_REGION') or None,
             timeout=int(os.environ.get('ASK_TWRH_QUERY_TIMEOUT', '60')),
             memory_limit=os.environ.get('ASK_TWRH_MEMORY_LIMIT', '2GB'),
+            extension_dir=os.environ.get('ASK_TWRH_EXTENSION_DIR') or None,
+            scratch_dir=os.environ.get('ASK_TWRH_SCRATCH_DIR') or None,
         ).open()
     return _engine
 
@@ -36,8 +40,25 @@ def _response(status, body=None, headers=None):
     return out
 
 
+_token = None
+
+
+def expected_token():
+    global _token
+    if os.environ.get('ASK_TWRH_TOKEN'):
+        return os.environ['ASK_TWRH_TOKEN']
+    name = os.environ.get('ASK_TWRH_TOKEN_PARAM')
+    if not name:
+        return None
+    if _token is None:
+        import boto3
+        value = boto3.client('ssm').get_parameter(Name=name, WithDecryption=True)['Parameter']['Value']
+        _token = value.strip()
+    return None if _token in ('', 'CHANGEME') else _token
+
+
 def authorized(headers):
-    expected = os.environ.get('ASK_TWRH_TOKEN')
+    expected = expected_token()
     if not expected:
         return False
     given = headers.get('authorization', '')

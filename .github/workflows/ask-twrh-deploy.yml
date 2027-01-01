@@ -1,0 +1,57 @@
+# 問問開租的資料查詢（ask-twrh/dataquery）：動到就 build image 推 ECR，Lambda 已建立的話一併更新。
+name: ask-twrh-deploy
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'ask-twrh/dataquery/**'
+      - 'ask-twrh/Dockerfile'
+      - 'csv-aggregator/編碼表/**'
+      - '.github/workflows/ask-twrh-deploy.yml'
+
+permissions:
+  id-token: write   # OIDC
+  contents: read
+
+concurrency:
+  group: ask-twrh-deploy
+  cancel-in-progress: true
+
+jobs:
+  build-push:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::846793362148:role/twrh-ci-ecr-push
+          aws-region: us-west-2
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build and push image
+        env:
+          ECR: ${{ steps.ecr.outputs.registry }}
+        run: |
+          cp -r csv-aggregator/編碼表 ask-twrh/dataquery/codes
+          docker build --provenance=false \
+            -t "$ECR/twrh-ask-dataquery:latest" \
+            -t "$ECR/twrh-ask-dataquery:${GITHUB_SHA::12}" ask-twrh
+          docker push "$ECR/twrh-ask-dataquery:latest"
+          docker push "$ECR/twrh-ask-dataquery:${GITHUB_SHA::12}"
+
+      - name: Update Lambda (if it exists)
+        env:
+          ECR: ${{ steps.ecr.outputs.registry }}
+        run: |
+          if aws lambda get-function --function-name twrh-ask-dataquery >/dev/null 2>&1; then
+            aws lambda update-function-code --function-name twrh-ask-dataquery \
+              --image-uri "$ECR/twrh-ask-dataquery:${GITHUB_SHA::12}" >/dev/null
+            aws lambda wait function-updated --function-name twrh-ask-dataquery
+            echo "Lambda updated to ${GITHUB_SHA::12}"
+          else
+            echo "Lambda 還沒建立（enable_ask_twrh_lambda=false），只推 image"
+          fi

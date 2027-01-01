@@ -60,6 +60,23 @@ Apply 後仍需人工做的事：
   自動流程只補最近 3 包，更早的不會自己花錢。
 - 一包要送的文字超過 `TWRH_FB_MAX_TEXTS`（預設 8000，平常不到 2000）整包不送並示警。
 
+## 問問開租的資料查詢（ask_twrh.tf，2027-01）
+
+`docs/ask-twrh-plan.md` 的第一塊：Lambda（`twrh-ask-dataquery`）內嵌 DuckDB，唯讀查工作 bucket，
+對外是帶密鑰的 MCP 端點。程式在 repo 根目錄的 `ask-twrh/`。
+
+首次上線（Lambda 要 image 先在 ECR 才建得起來，所以分兩次 apply）：
+
+1. `terraform apply`：建 ECR repo、role、SSM 佔位、CI 權限。
+2. 合併到 master 後 `ask-twrh-deploy` workflow 推 image（或手動重跑該 workflow）。
+3. 維護者填密鑰：`aws ssm put-parameter --name /twrh/ask-twrh-dataquery-token --type SecureString --overwrite --value <隨機字串>`。
+   還是 `CHANGEME` 時端點一律回 401。
+4. `terraform apply -var enable_ask_twrh_lambda=true`，輸出 `ask_dataquery_url`。
+   之後日常 apply 都要帶這個 var（或寫進 `terraform.tfvars`），不然會把 Lambda 砍掉。
+
+排除名單（當事人要求刪除）：`s3://twrh-w2/ask-twrh/exclusions.csv`，欄位 `kind,value,added_on,note`，
+改完後 Lambda 要等下一次冷啟動才讀到新名單（更新程式碼或改環境變數可強制）。
+
 ## 刻意不做（見 aws-deployment-plan「刻意避開的費用陷阱」）
 
 NAT Gateway（task 用 public subnet 直接出網）、常駐 EC2、K8s、Multi-AZ RDS。

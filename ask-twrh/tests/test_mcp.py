@@ -186,6 +186,18 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(self.run_handler(self.event(rpc('ping'), token=''), env_token=None)['statusCode'], 401)
         self.assertEqual(self.run_handler(self.event(rpc('ping')), env_token=None)['statusCode'], 401)
 
+    def test_placeholder_token_from_parameter_store_rejects_everyone(self):
+        with mock.patch.dict(os.environ, {'ASK_TWRH_TOKEN_PARAM': '/x'}, clear=False), \
+                mock.patch.object(handler, '_token', 'CHANGEME'):
+            os.environ.pop('ASK_TWRH_TOKEN', None)
+            out = handler.handler(self.event(rpc('ping'), token='CHANGEME'), engine=self.engine)
+            self.assertEqual(out['statusCode'], 401)
+        with mock.patch.dict(os.environ, {'ASK_TWRH_TOKEN_PARAM': '/x'}, clear=False), \
+                mock.patch.object(handler, '_token', 'real-one'):
+            os.environ.pop('ASK_TWRH_TOKEN', None)
+            out = handler.handler(self.event(rpc('ping'), token='real-one'), engine=self.engine)
+            self.assertEqual(out['statusCode'], 200)
+
     def test_method_and_body(self):
         self.assertEqual(self.run_handler(self.event(rpc('ping'), method='GET'))['statusCode'], 405)
         bad = self.event(rpc('ping'))
