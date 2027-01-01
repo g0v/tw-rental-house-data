@@ -2,8 +2,9 @@
 
 One test per thing the parser has to get right, and the fixtures between them
 cover the branches which behave differently: 車位 against every other property
-type, an owner against an agency, a rooftop and a basement floor, a house 591
-publishes no coordinate for.
+type, an owner against an agency against a 代理人, a rooftop and a basement
+floor, a whole building and a range of floors, a house 591 publishes no
+coordinate for.
 '''
 import pytest
 from scrapy.http import HtmlResponse
@@ -25,6 +26,15 @@ EVERY_HOUSE = [
     ROOM_BASEMENT, ROOM_FEMALE_ONLY, PLAIN_BALCONY,
 ]
 
+# gathered 2026-12-31. By then 591 words the deposit 二個月租金 instead of
+# 二個月, and the parser reads the album, so these stay out of the tests which
+# pin down what the 2026-08-20 pages say about either.
+SUITE_AGENT = '20261231-detail-suite-agent.html'
+WHOLE_BUILDING = '20261231-detail-whole-building.html'
+FLOOR_RANGE = '20261231-detail-floor-range.html'
+
+HOUSES_202612 = [SUITE_AGENT, WHOLE_BUILDING, FLOOR_RANGE]
+
 
 def parse(fixture):
     response = HtmlResponse(
@@ -35,7 +45,7 @@ def parse(fixture):
     return parser.get_detail_raw_attrs(response)
 
 
-@pytest.mark.parametrize('fixture', EVERY_HOUSE + [PARKING])
+@pytest.mark.parametrize('fixture', EVERY_HOUSE + HOUSES_202612 + [PARKING])
 def test_read_the_breadcrumb(fixture):
     top_region, sub_region, property_type = parse(fixture)['breadcrumb']
 
@@ -71,6 +81,45 @@ def test_read_a_basement_room():
 
     assert house['property_type'] == '雅房'
     assert house['floor'] == 'B1/36F'
+
+
+def test_read_a_whole_building():
+    '''a house rent out as a whole says 整棟 where the others say which floor'''
+    house = parse(WHOLE_BUILDING)
+
+    assert house['breadcrumb'] == ['台中市', '西區', '整層住家']
+    assert house['property_type'] == '3房2廳3衛'
+    assert house['floor_ping'] == '64坪'
+    assert house['floor'] == '整棟/3F'
+    assert house['building_type'] == '透天厝'
+
+
+def test_read_a_range_of_floors():
+    house = parse(FLOOR_RANGE)
+
+    assert house['property_type'] == '4房2廳3衛'
+    assert house['floor_ping'] == '43.5坪'
+    assert house['floor'] == '1F~3F/3F'
+    assert house['building_type'] == '透天厝'
+
+
+def test_read_one_price_for_a_house_tagged_social_housing():
+    '''
+    591 used to give 社會住宅 a price range. This one, gathered 2026-12-31, is
+    tagged 社會住宅 and shows a single price like any other house.
+    '''
+    house = parse(FLOOR_RANGE)
+
+    assert '社會住宅' in house['tags']
+    assert house['price'] == '27,500'
+    assert house['misc']['租金'] == ['27,500元/月 (可申請租金補貼)']
+
+
+def test_read_the_deposit_as_591_words_it_in_december_2026():
+    house = parse(WHOLE_BUILDING)
+
+    assert house['deposit'] == '押金二個月租金'
+    assert house['misc']['押金'] == ['二個月租金']
 
 
 def test_read_a_parking_lot():
@@ -163,6 +212,26 @@ def test_read_the_contact(fixture):
     assert house['author_phone'].startswith('0900-000-')
 
 
+@pytest.mark.parametrize('fixture', HOUSES_202612)
+def test_read_the_contact_of_the_december_2026_page(fixture):
+    house = parse(fixture)
+
+    role, _, name = house['author_name'].partition(': ')
+    assert role in ['屋主', '仲介', '代理人']
+    assert name
+    assert house['author_phone'].startswith('0900-000-')
+
+
+def test_read_an_agent_who_is_neither_owner_nor_agency():
+    '''代理人 rents out for the owner, 591 shows no 經紀業 row for one'''
+    house = parse(SUITE_AGENT)
+
+    assert house['author_name'] == '代理人: 範例小姐'
+    assert house['agent_org'] == []
+    assert house['author_phone'] == '0900-000-011'
+    assert parse(WHOLE_BUILDING)['author_name'] == '仲介: 範例先生'
+
+
 def test_read_the_phone_of_the_december_2026_button():
     # 591 reworked the phone button around 2026-12-15, and the parser read no
     # phone for four nights, which leaves contact / author / agent_org empty
@@ -198,7 +267,7 @@ def test_read_the_agency_only_when_there_is_one():
     assert parse(SHARED_SUITE_OWNER)['agent_org'] == []
 
 
-@pytest.mark.parametrize('fixture', EVERY_HOUSE + [PARKING])
+@pytest.mark.parametrize('fixture', EVERY_HOUSE + HOUSES_202612 + [PARKING])
 def test_read_the_description_across_nested_tags(fixture):
     description = parse(fixture)['description']
 
@@ -255,6 +324,18 @@ def test_read_the_photo_list_from_the_album():
     ], 'photo_count': 2}
 
 
+def test_read_the_photo_list_of_a_whole_page():
+    '''the strip holds five photos, the button says how many there are'''
+    house = parse(SUITE_AGENT)
+
+    assert len(house['images']) == 5
+    assert house['images'][0] == (
+        'https://img2.example.test/house/2026/12/31/000000000001.jpg!1000x.water2.jpg'
+    )
+    assert house['photo_count'] == 9
+    assert house['publish_info'] == ['此房屋在8月1日發佈', '(3小時內更新)']
+
+
 @pytest.mark.parametrize('fixture', EVERY_HOUSE + [PARKING])
 def test_no_album_means_no_images_key(fixture):
     # the scrubbed fixtures carry no album; the key must stay absent, not empty
@@ -283,6 +364,15 @@ def test_no_album_means_no_images_key(fixture):
          'floor': 'B1/36F', 'building_type': '公寓'},
     ),
     (['雅房', '公寓'], {'property_type': '雅房', 'building_type': '公寓'}),
+    (
+        ['3房2廳3衛', '64坪', '整棟/3F', '透天厝'],
+        {'property_type': '3房2廳3衛', 'floor_ping': '64坪',
+         'floor': '整棟/3F', 'building_type': '透天厝'},
+    ),
+    (
+        ['43.5坪', '1F~3F/3F', '透天厝'],
+        {'floor_ping': '43.5坪', 'floor': '1F~3F/3F', 'building_type': '透天厝'},
+    ),
     ([], {}),
 ])
 def test_read_pattern_items_by_content_not_position(item_list, expected):
