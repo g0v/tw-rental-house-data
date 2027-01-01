@@ -4,6 +4,7 @@
 ＋ EXTRA_HEADERS；1.1 起的月包欄位表本身就含這幾欄（twrhctl/export/schema11.py）。
 臉書貼文沒有的欄位一律 '-'。不公開的東西不進列：原文、作者姓名、照片、社團。
 編碼沿用公開編碼表（2027-01-01 為臉書資料加了物件類型 9＝套房、刊登者類型 3＝房客）。'''
+import collections
 import hashlib
 import json
 import re
@@ -62,17 +63,56 @@ def normalize_road(road):
     return _SECTION.sub(lambda m: _ZH_DIGIT[m.group(1)] + '段', text) or None
 
 
-def group_key(raw, post, unit, unit_key, city, district):
-    '''「重複物件群組編碼」（2027-01-01 拍板，1.1 起）。
+_NOISE = re.compile(r'[\W_\d零一二三四五六七八九十百千萬兩]+')
 
-    貼文寫了房號、也寫了路名：同一個刊登者、同一個行政區、同一條路上的同一個房號＝同一間，
-    文字改了（調價、換說法）也認得出來。缺房號或路名：退回「同一段文字裡的同一個單位」，
-    只認得出原文照貼的重複（這條不看帳號）。有房號與路名時，不同刊登帳號貼的不併
-    （分不出是同一個業者還是轉貼）。'''
+
+def text_fingerprint(raw):
+    '''貼文文字的指紋：去掉數字（含中文數字）、標點、表情、空白後的雜湊。只改價格、日期、電話的重貼
+    指紋相同；換了房子的範本文（路名、周邊描述不同）指紋不同。每則貼文自己算得出來，不必兩兩比對。'''
+    parts = [raw.get('text'), raw.get('shared_text')]
+    text = ''.join(unicodedata.normalize('NFKC', str(part)) for part in parts if part and part != 'None')
+    return short_hash('fbtext', _NOISE.sub('', text))
+
+
+def _size(unit):
+    '''認房間用的大小：坪數（取整）優先，沒有才用房數。都沒有回 None。'''
+    ping = unit.get('floor_ping')
+    if ping:
+        return 'p{}'.format(round(float(ping)))
+    bedroom = unit.get('n_bedroom')
+    return 'b{}'.format(bedroom) if bedroom else None
+
+
+def group_key(raw, post, unit, unit_key, city, district):
+    '''「重複物件群組編碼」（2027-01-01 晚拍板，1.1 起）。每一列只看自己就算得出來，跨月一致；
+    寧可少併，不併可能不同的房間。一律不跨刊登帳號（分不出是同一個業者還是轉貼）。依序：
+
+    1. 有房號也有路名：帳號＋行政區＋路名＋房號。不看租金——同一個房號調價了也認得。
+       雅房以房間為單位：同一則貼文的 A 房租掉了，B 房的編碼不變。
+    2. 沒房號，但有路名、樓層、坪數或房數、租金：帳號＋行政區＋路名＋類型＋樓層＋坪數（或房數）＋租金。
+       整層住家多半走這條（只有 5% 有房號）。
+    3. 其餘：帳號＋文字指紋＋行政區＋路名＋這一間（房號，或它自己的屬性，都沒有才用貼文裡的順序）＋租金。
+
+    2、3 要看租金：業者常拿同一個範本貼同一棟的不同房間，只差價格；什麼都沒寫時租金是唯一分得開的。
+    代價是沒房號的房子調價後會算成兩間。12 月實測見 docs/schema-1.0-draft.md §3.11。'''
+    author = raw['author_id']
     road = normalize_road(post.get('road_name'))
-    if road and unit_ids.normalize_label(unit.get('unit_label')):
-        return short_hash('fb', 'unit', raw['author_id'], unit_key, city, district, road)
-    return short_hash('fb', post['tk'], unit_key)
+    label = unit_ids.normalize_label(unit.get('unit_label'))
+    if road and label:
+        return short_hash('fb', 'unit', author, unit_key, city, district, road)
+    price = unit.get('monthly_price_twd')
+    floor = unit.get('floor')
+    kind = unit.get('property_type')
+    size = _size(unit)
+    if road and floor is not None and size and price:
+        return short_hash('fb', 'attr', author, city, district, road, kind, floor, size, price)
+    if label:
+        which = 'L' + unit_key
+    elif floor is not None or size:
+        which = 'A{}|{}|{}'.format(kind, floor, size)
+    else:
+        which = 'P' + unit_key
+    return short_hash('fb', 'text', author, text_fingerprint(raw), city, district, road, which, price)
 
 
 def _time(iso):
@@ -180,8 +220,13 @@ def rows(headers, raws, posts, regions, heat=None):
             continue
         first_seen, last_seen, closed = (heat or {}).get(post_id) or (None, None, False)
         stats['posts'] += 1
-        for unit, key in zip(post['units'], unit_ids.unit_keys(post['units'])):
-            row = unit_row(raw, post, unit, key, regions, first_seen, last_seen, closed)
+        units = [unit_row(raw, post, unit, key, regions, first_seen, last_seen, closed)
+                 for unit, key in zip(post['units'], unit_ids.unit_keys(post['units']))]
+        groups = collections.Counter(row['重複物件群組編碼'] for row in units)
+        for row in units:
+            # 同一則貼文裡兩間算出同一個編碼（同樓層同坪數同價、又沒房號）：一則貼文不會把同一間列兩次
+            if groups[row['重複物件群組編碼']] > 1:
+                row['重複物件群組編碼'] = short_hash(row['重複物件群組編碼'], row['貼文內編號'])
             out.append([row.get(name, EMPTY) for name in full])
     out.sort(key=lambda r: str(r[0]))
     stats['rows'] = len(out)

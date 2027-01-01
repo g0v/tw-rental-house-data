@@ -372,28 +372,79 @@ class PreviewTest(unittest.TestCase):
         rows, _ = self.rows(posts=[dict(self.post, closed_at_post=True)])
         self.assertEqual({r['房屋出租狀態'] for r in rows}, {2})
 
+    def groups(self, raws, posts):
+        names = self.HEADERS + ['路名']
+        rows, _ = self.preview.rows(names, raws, posts, self.regions)
+        rows = [dict(zip(self.preview.full_headers(names), row)) for row in rows]
+        return {r['物件編號']: r['重複物件群組編碼'] for r in rows}, rows
+
     def test_same_text_in_another_post_shares_the_group(self):
         other = dict(self.post, post_id='p2')
-        rows, _ = self.rows(raws={'p1': self.raw, 'p2': dict(self.raw, post_id='p2')}, posts=[self.post, other])
-        groups = {r['物件編號']: r['重複物件群組編碼'] for r in rows}
+        groups, _ = self.groups({'p1': self.raw, 'p2': dict(self.raw, post_id='p2')}, [self.post, other])
         self.assertEqual(groups['p1-A'], groups['p2-A'])
+        self.assertEqual(groups['p1-#2'], groups['p2-#2'])
+        # 不同刊登帳號照貼同一段文字：不併
+        groups, _ = self.groups({'p1': self.raw, 'p2': dict(self.raw, post_id='p2', author_id='a2')},
+                                [self.post, other])
+        self.assertNotEqual(groups['p1-A'], groups['p2-A'])
 
     def test_same_author_road_and_room_label_share_the_group_across_texts(self):
-        # 1.1：寫了房號也寫了路名 → 同刊登者、同行政區、同路名的同一個房號＝同一間（文字改了也認得）
+        # 寫了房號也寫了路名 → 同刊登者、同行政區、同路名的同一個房號＝同一間（文字改了、調價了也認得）
         first = dict(self.post, road_name='羅斯福路3段')
         reworded = dict(first, post_id='p2', tk='k2',
                         units=[dict(first['units'][0], monthly_price_twd=9000), first['units'][1]])
         other_author = dict(first, post_id='p3', tk='k3')
-        raws = {'p1': self.raw, 'p2': dict(self.raw, post_id='p2'),
+        raws = {'p1': self.raw, 'p2': dict(self.raw, post_id='p2', text='完全重寫的另一段文字'),
                 'p3': dict(self.raw, post_id='p3', author_id='a2')}
-        names = self.HEADERS + ['路名']
-        rows, _ = self.preview.rows(names, raws, [first, reworded, other_author], self.regions)
-        rows = [dict(zip(self.preview.full_headers(names), row)) for row in rows]
-        groups = {r['物件編號']: r['重複物件群組編碼'] for r in rows}
+        groups, rows = self.groups(raws, [first, reworded, other_author])
         self.assertEqual(groups['p1-A'], groups['p2-A'])
         self.assertNotEqual(groups['p1-A'], groups['p3-A'])         # 不同刊登帳號不併
         self.assertNotEqual(groups['p1-#2'], groups['p2-#2'])       # 沒房號的單位：文字不同就不併
         self.assertEqual({r['路名'] for r in rows}, {'羅斯福路三段'})
+        # 雅房以房間為單位：A 房租掉、貼文只剩另一間，那一間換了位置編碼也不變（有房號的）
+        two = dict(first, units=[dict(first['units'][0]), dict(first['units'][0], unit_label='B')])
+        only_b = dict(two, post_id='p2', tk='k2', units=[two['units'][1]])
+        groups, _ = self.groups({'p1': self.raw, 'p2': dict(self.raw, post_id='p2', text='A 房已租')},
+                                [two, only_b])
+        self.assertEqual(groups['p1-B'], groups['p2-B'])
+
+    def test_without_a_label_attributes_and_rent_tell_rooms_apart(self):
+        unit = {'unit_label': None, 'property_type': '整層住家', 'monthly_price_twd': 30000, 'floor': 5,
+                'floor_ping': 20.4, 'n_bedroom': 2}
+        first = dict(self.post, road_name='八德路四段', units=[unit])
+        rewritten = dict(first, post_id='p2', tk='k2')
+        pricier = dict(first, post_id='p3', tk='k3', units=[dict(unit, monthly_price_twd=45000)])
+        upstairs = dict(first, post_id='p4', tk='k4', units=[dict(unit, floor=6)])
+        raws = {n: dict(self.raw, post_id=n, text=t) for n, t in
+                (('p1', '原文'), ('p2', '整篇重寫'), ('p3', '原文'), ('p4', '原文'))}
+        groups, _ = self.groups(raws, [first, rewritten, pricier, upstairs])
+        self.assertEqual(groups['p1-#1'], groups['p2-#1'])          # 屬性與租金相同：整篇重寫也認得
+        self.assertNotEqual(groups['p1-#1'], groups['p3-#1'])       # 同棟同層同坪、租金不同：不併
+        self.assertNotEqual(groups['p1-#1'], groups['p4-#1'])
+
+    def test_fingerprint_ignores_digits_but_rent_still_separates(self):
+        # 什麼屬性都沒寫：靠文字指紋（去數字、標點）＋租金
+        unit = {'unit_label': None, 'property_type': '套房', 'monthly_price_twd': 9300}
+        post = dict(self.post, road_name='中山路', units=[unit])
+        same_room = dict(post, post_id='p2', tk='k2')
+        other_room = dict(post, post_id='p3', tk='k3', units=[dict(unit, monthly_price_twd=15000)])
+        other_house = dict(post, post_id='p4', tk='k4')
+        raws = {'p1': dict(self.raw, text='🥨北區 飯店式裝潢 租金 9300，12/28 可看'),
+                'p2': dict(self.raw, post_id='p2', text='🥨北區  飯店式裝潢 租金9,300!1/3 可看'),
+                'p3': dict(self.raw, post_id='p3', text='🥨北區 飯店式裝潢 租金 15000，12/28 可看'),
+                'p4': dict(self.raw, post_id='p4', text='🥨南區 整棟新蓋 租金 9300，12/28 可看')}
+        groups, _ = self.groups(raws, [post, same_room, other_room, other_house])
+        self.assertEqual(groups['p1-#1'], groups['p2-#1'])          # 只改日期與標點
+        self.assertNotEqual(groups['p1-#1'], groups['p3-#1'])       # 同一個範本、另一個價位＝另一間
+        self.assertNotEqual(groups['p1-#1'], groups['p4-#1'])       # 文字不同
+
+    def test_identical_rooms_in_one_post_stay_apart(self):
+        unit = {'unit_label': None, 'property_type': '套房', 'monthly_price_twd': 9000, 'floor': 3}
+        post = dict(self.post, units=[dict(unit), dict(unit)])
+        again = dict(post, post_id='p2')
+        groups, _ = self.groups({'p1': self.raw, 'p2': dict(self.raw, post_id='p2')}, [post, again])
+        self.assertNotEqual(groups['p1-#1'], groups['p1-#2'])
+        self.assertEqual(groups['p1-#1'], groups['p2-#1'])
 
     def test_headers_that_already_carry_the_extra_columns_are_not_extended(self):
         names = self.HEADERS + ['貼文內編號', '整層格局', '路名']
