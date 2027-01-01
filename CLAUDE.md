@@ -227,7 +227,9 @@ S3 是唯一真相來源（architecture-roadmap 的北極星，Phase 4 已結案
    summary/alert (errors also go to Sentry).
 7. `export -p` (1st of month) writes `[YYYYMM][CSV][Raw] TW-Rental-Data.zip` into `twrh-dataset/datas/`
    from the month's snapshot partitions. Since schema 1.1 (202701) it then appends the month's 臉書租屋社團
-   rows (`fbrental/`, read from `raw/fb-rental/` + `fbrental/extract/`) to the same CSV; if that part fails the
+   rows (`fbrental/`, read from `raw/fb-rental/` + `fbrental/extract/`) to the same CSV, and 591 rows carry
+   「疑似重刊自」「重刊次數」「重刊間隔天數」 computed at export time from the window's last 總表 (`rental/relist.py`; analysis layer,
+   never stored — columns are `-` if the table is missing); if that part fails the
    pack is not written (exit 4, Slack) and the daily crawl goes on.
 8. `csv-aggregator` merges monthly ZIPs into quarterly/yearly ones.
 9. ZIPs are published to S3 (`https://twrh.s3.ap-northeast-3.amazonaws.com/<year>/…`); `ui-next`

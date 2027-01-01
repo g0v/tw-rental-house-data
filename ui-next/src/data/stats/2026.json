@@ -16,36 +16,38 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 374604785,
+          "size_byte": 374636106,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
       "data_ver": "0.3",
       "time": "1",
       "type": "消除重複住宅",
-      "total_count": 706092,
+      "total_count": 705489,
       "sources": [
         {
           "name": "591",
-          "count": 706092
+          "count": 705489
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 288295720,
+          "size_byte": 288077966,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)",
+      "quality_issue": "deposit-type-2026"
     }
   ],
   "quarterly": [
@@ -64,13 +66,14 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 278718135,
+          "size_byte": 278744269,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -87,13 +90,14 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 154919930,
+          "size_byte": 154933383,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     }
   ],
   "monthly": [
@@ -256,36 +260,38 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 71993166,
+          "size_byte": 72002876,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
       "data_ver": "0.3",
       "time": "9",
       "type": "消除重複住宅",
-      "total_count": 169425,
+      "total_count": 169450,
       "sources": [
         {
           "name": "591",
-          "count": 169425
+          "count": 169450
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 67068654,
+          "size_byte": 67084739,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -302,36 +308,38 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 73499277,
+          "size_byte": 73511226,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
       "data_ver": "0.3",
       "time": "10",
       "type": "消除重複住宅",
-      "total_count": 154188,
+      "total_count": 154187,
       "sources": [
         {
           "name": "591",
-          "count": 154188
+          "count": 154187
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 62198571,
+          "size_byte": 62206691,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -348,36 +356,38 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 72405642,
+          "size_byte": 72417085,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
       "data_ver": "0.3",
       "time": "11",
       "type": "消除重複住宅",
-      "total_count": 153421,
+      "total_count": 153029,
       "sources": [
         {
           "name": "591",
-          "count": 153421
+          "count": 153029
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 61959945,
+          "size_byte": 61814046,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -394,13 +404,14 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 111144752,
+          "size_byte": 111156060,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -417,13 +428,14 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 84474399,
+          "size_byte": 84481937,
           "download_url": {
             "isS3": true
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",

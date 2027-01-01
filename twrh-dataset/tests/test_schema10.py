@@ -125,6 +125,38 @@ class DupKeyTests(unittest.TestCase):
             self.assertIsNone(dupkey.dup_key(snapshot_row('1', **{name: None})))
 
 
+class RelistTests(unittest.TestCase):
+    def house(self, house_id, first, last, photos, key='k'):
+        return (house_id, key, frozenset(photos), ts(first), ts(last))
+
+    def test_links_to_the_latest_earlier_listing_with_the_same_photos(self):
+        from rental import relist
+        links = relist.link([
+            self.house('1', 1, 3, 'abc'),
+            self.house('2', 5, 8, 'abd'),         # 1 下架後才出現、兩張相同：重刊
+            self.house('3', 6, 7, 'abc'),         # 與 2 重疊不到兩天：不指向 2，指向 1
+            self.house('4', 10, 12, 'abd'),       # 2、3 都下架了，取最後出現最晚的 2
+            self.house('5', 13, 14, 'axy'),       # 只共用一張：不算
+            self.house('6', 13, 14, 'abc', key='other'),   # 別的群組
+        ])
+        self.assertEqual(links, {'2': ('1', 1, 2), '3': ('1', 1, 3), '4': ('2', 2, 2)})
+
+    def test_needs_half_of_the_smaller_album(self):
+        from rental import relist
+        self.assertFalse(relist.same_photos(frozenset('abcde'), frozenset('abxyz')))
+        self.assertTrue(relist.same_photos(frozenset('abcde'), frozenset('abx')))
+        self.assertFalse(relist.same_photos(frozenset('a'), frozenset('a')))
+
+    def test_a_group_whose_photos_were_on_two_listings_at_once_is_left_alone(self):
+        from rental import relist
+        links = relist.link([
+            self.house('1', 1, 9, 'abc'),
+            self.house('2', 2, 8, 'abc'),         # 同一組照片同時掛兩則：照片認不出是哪一間
+            self.house('3', 12, 14, 'abc'),
+        ])
+        self.assertEqual(links, {})
+
+
 class DeriveExtraTests(unittest.TestCase):
     def test_from_stored_dict(self):
         got = dict(zip(schema10.EXTRA_KEYS, schema10.derive_extra(
@@ -336,15 +368,16 @@ class ExportTests(unittest.TestCase):
 class Schema11Tests(ExportTests):
     '''1.1：停用的 14 欄移除、加三欄、臉書租屋社團的列接在同一份 CSV。'''
 
-    def test_1_1_drops_deprecated_columns_and_appends_three(self):
+    def test_1_1_drops_deprecated_columns_and_appends_six(self):
         _t10, head10, rows10 = self.export('1.0')
         tool, head11, rows11 = self.export('1.1')
         kept = [name for name in head10 if tool.headers and name in head11]
         self.assertEqual(len(head10) - len(kept), 14)
-        self.assertEqual(head11, kept + ['貼文內編號', '整層格局', '路名'])
+        self.assertEqual(head11, kept + ['貼文內編號', '整層格局', '路名', '疑似重刊自', '重刊次數', '重刊間隔天數'])
         for old, new in zip(rows10, rows11):
             self.assertEqual([new[name] for name in kept], [old[name] for name in kept])
             self.assertEqual((new['貼文內編號'], new['整層格局'], new['路名']), ('1', '-', '-'))
+            self.assertEqual((new['疑似重刊自'], new['重刊次數'], new['重刊間隔天數']), ('-', '-', '-'))   # 沒給重刊結果：不出值
         from twrhctl.export import schema11
         for address, road in (('松山區-八德路３段', '八德路三段'), ('板橋區-文化路249巷', '文化路'),
                               ('三重區-中正北路428巷7弄', '中正北路'), ('前鎮區-凱旋四路512號', '凱旋四路'),
@@ -355,6 +388,15 @@ class Schema11Tests(ExportTests):
         self.assertEqual((meta['dataset_version'], meta['schema_url'][-4:]), ('1.1', '/1.1'))
         self.assertEqual({f['status'] for f in meta['fields'].values()}, {'stable', 'experimental'})
         self.assertEqual(meta['fields']['路名'], {'status': 'experimental'})
+
+    def test_1_1_relist_columns(self):
+        tool = RawExport(schema='1.1', relist=lambda: {'300': ('100', 2, 4)})
+        out = os.path.join(self.base, 'out-relist')
+        tool.print(ts(1, 0), ts(3, 0), print_enum=False, outfile=out)
+        with open(out + '.csv', encoding='utf-8', newline='') as fh:
+            rows = {r['物件編號']: r for r in csv.DictReader(fh)}
+        self.assertEqual((rows['300']['疑似重刊自'], rows['300']['重刊次數'], rows['300']['重刊間隔天數']), ('100', '2', '4'))
+        self.assertEqual((rows['100']['疑似重刊自'], rows['100']['重刊次數'], rows['100']['重刊間隔天數']), ('-', '0', '-'))
 
     def fb_dirs(self, extracted=True):
         import hashlib
@@ -421,7 +463,8 @@ class Schema11Tests(ExportTests):
     def test_1_1_without_facebook_says_so(self):
         meta, stats, _rows = self.run_command(None)
         self.assertEqual(stats, {'_total': 3, '591 租屋網': 3})
-        self.assertEqual(meta['known_issues'], ['本期沒有臉書租屋社團的列'])
+        self.assertEqual(meta['known_issues'], ['本期沒有臉書租屋社團的列',
+                                                '本期「疑似重刊自」「重刊次數」「重刊間隔天數」沒有值（出貨時算不出來）'])   # 測試環境沒有總表
 
     def test_facebook_failure_ships_nothing_and_exits_with_its_own_code(self):
         from twrhctl.base import CommandError

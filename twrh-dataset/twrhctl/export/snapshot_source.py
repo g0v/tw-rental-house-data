@@ -64,13 +64,14 @@ class SnapshotWindow:
     '''窗內逐戶最後一列，支援 len()／切片，可直接餵 django Paginator。'''
 
     def __init__(self, from_date, to_date, vendor='591', vendor_id=None,
-                 columns=None, sort_desc=True, schema='0.3', ledger=None):
+                 columns=None, sort_desc=True, schema='0.3', ledger=None, relist=None):
         # schema '1.0'：新欄位平日直接讀 snapshot 列；列上沒有的（上線前的 detail）才在建窗時
         # 掃 vendor_extra 補算（schema10.py 的例外路徑）。
         # ledger＝價格帳（rental/pricehist.py）或回傳它的零引數函數（用到才建），列上沒有價格
         # carry 欄時才查；None＝那些列兩個價格欄不出值
         self.schema = schema
         self.ledger = ledger
+        self.relist = relist     # 1.1：rental.relist 的結果或回傳它的零引數函數（用到才算）；None＝不出值
         self._extra = {}         # 例外路徑：house_id -> schema10.EXTRA_KEYS 順序的 tuple
         self.n_fallback = 0      # 走例外路徑補算推導欄的戶數
         self._deposit = {}       # 押金訂正（rental/depositfix.py）：house_id -> (類型, 月數, 金額)
@@ -292,7 +293,9 @@ class SnapshotWindow:
                 row['deposit_type'], row['n_month_deposit'], row['deposit'] = self._deposit[hid]
         if self.schema == '1.1':
             from . import schema11
-            schema11.decorate_row(row, raw)
+            if callable(self.relist):
+                self.relist = self.relist()
+            schema11.decorate_row(row, raw, self.relist)
         return row
 
     def _ledger_entry(self, hid):
