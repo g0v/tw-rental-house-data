@@ -438,6 +438,9 @@ def stage_quality(_ctx):
     manage('qualitycheck', check=False)
 
 
+EXPORT_FB_FAILED = 4   # ＝twrhctl/commands/export.py 的 EXIT_FB_FAILED
+
+
 def stage_export(ctx):
     # 每月 1 日出上月（export -p 自判）。排在 latest 之後、seed 之前（見 RUN_STAGES 的說明）
     if not DRY_RUN and datetime.strptime(ctx.date, '%Y-%m-%d').day == 1 \
@@ -448,7 +451,13 @@ def stage_export(ctx):
         print('!!! export skipped: snapshotfinal 沒成功，上月最後一天不是 final snapshot；'
               '先補 twrhctl snapshotfold --only final，再 twrhctl export -p', flush=True)
         return
-    manage('export', '-p', '--source', 'snapshot')
+    result = manage('export', '-p', '--source', 'snapshot', check=False)
+    if result.returncode == EXPORT_FB_FAILED:
+        # 1.1 起月包併入臉書租屋社團的列；那一段出事時 export 不出月包（已發 Slack），但不該
+        # 連當天的爬取一起擋掉。07:00 publisher 會因找不到 zip 紅，修好後重跑 twrhctl export -p
+        print('!!! export：臉書列併不進去，月包沒出；日跑繼續', flush=True)
+    elif result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, ['twrhctl', 'export', '-p'])
 
 
 def stage_prune(_ctx):

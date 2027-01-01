@@ -1,10 +1,13 @@
-'''臉書租屋社團的預覽資料集（docs/schema-1.0-draft.md §3.8）：抽取結果 → 與 1.0 同欄名的列。純函數。
+'''臉書租屋社團的公開列（docs/schema-1.0-draft.md §3.8、§3.11）：抽取結果 → 與公開資料集同欄名的列。純函數。
 
-一列＝一則出租貼文中的一個出租單位。欄位表＝1.0 的欄位表（由呼叫端給，通常讀自已發布的 1.0 月包）
-＋ EXTRA_HEADERS。臉書貼文沒有的欄位一律 '-'。不公開的東西不進列：原文、作者姓名、照片、社團。
-編碼沿用 1.0 的編碼表（2027-01-01 為臉書資料加了物件類型 9＝套房、刊登者類型 3＝房客）。'''
+一列＝一則出租貼文中的一個出租單位。欄位表由呼叫端給：2026-12 的搶先試用版是 1.0 的欄位表
+＋ EXTRA_HEADERS；1.1 起的月包欄位表本身就含這幾欄（twrhctl/export/schema11.py）。
+臉書貼文沒有的欄位一律 '-'。不公開的東西不進列：原文、作者姓名、照片、社團。
+編碼沿用公開編碼表（2027-01-01 為臉書資料加了物件類型 9＝套房、刊登者類型 3＝房客）。'''
 import hashlib
 import json
+import re
+import unicodedata
 
 from fbrental import units as unit_ids
 
@@ -46,24 +49,53 @@ def layout_code(balcony, bathroom, bedroom, living_room):
     return '_' + ''.join('{:02d}'.format(int(p or 0)) for p in parts)
 
 
+_SPACE = re.compile(r'\s+')
+_SECTION = re.compile(r'([1-9])段')
+_ZH_DIGIT = dict(zip('123456789', '一二三四五六七八九'))
+
+
+def normalize_road(road):
+    '''抽取出的路名 → 公開「路名」欄的寫法：全形轉半形、去空白、「3段」寫成「三段」。沒有回 None。'''
+    if not road:
+        return None
+    text = _SPACE.sub('', unicodedata.normalize('NFKC', str(road)))
+    return _SECTION.sub(lambda m: _ZH_DIGIT[m.group(1)] + '段', text) or None
+
+
+def group_key(raw, post, unit, unit_key, city, district):
+    '''「重複物件群組編碼」（2027-01-01 拍板，1.1 起）。
+
+    貼文寫了房號、也寫了路名：同一個刊登者、同一個行政區、同一條路上的同一個房號＝同一間，
+    文字改了（調價、換說法）也認得出來。缺房號或路名：退回「同一段文字裡的同一個單位」，
+    只認得出原文照貼的重複。不同刊登帳號貼同一間房不併（分不出是同一個業者還是轉貼）。'''
+    road = normalize_road(post.get('road_name'))
+    if road and unit_ids.normalize_label(unit.get('unit_label')):
+        return short_hash('fb', 'unit', raw['author_id'], unit_key, city, district, road)
+    return short_hash('fb', post['tk'], unit_key)
+
+
 def _time(iso):
     '''2026-12-30T02:54:10+08:00 → 2026-12-30 02:54:10 CST（1.0 的時間寫法；上游一律台北時間）'''
     return '{} {} CST'.format(iso[:10], iso[11:19]) if iso else EMPTY
 
 
 class Regions:
-    '''1.0 編碼表的縣市、鄉鎮市區名稱 → 編碼。'''
+    '''縣市、鄉鎮市區名稱 → 公開編碼表的編碼。來源可以是編碼表的 csv，也可以是套件的 enum；
+    兩邊「台／臺」寫法不一，比對前一律當成「臺」。'''
 
     def __init__(self, cities, districts):
-        self.cities = dict(cities)          # {'臺北市': 11}
-        self.districts = dict(districts)    # {'臺北市中山區': 1103}
+        self.cities = {_tai(name): code for name, code in dict(cities).items()}          # {'臺北市': 11}
+        self.districts = {_tai(name): code for name, code in dict(districts).items()}    # {'臺北市中山區': 1103}
 
     def encode(self, city, district):
-        city = city.replace('台', '臺') if city else None
-        city_code = self.cities.get(city)
+        city_code = self.cities.get(_tai(city)) if city else None
         if city_code is None:
             return self.cities.get('不明', UNKNOWN), EMPTY
-        return city_code, self.districts.get('{}{}'.format(city, district or ''), EMPTY)
+        return city_code, self.districts.get(_tai('{}{}'.format(city, district or '')), EMPTY)
+
+
+def _tai(name):
+    return name.replace('台', '臺')
 
 
 def unit_row(raw, post, unit, unit_key, regions, first_seen=None, last_seen=None, closed=False):
@@ -109,26 +141,30 @@ def unit_row(raw, post, unit, unit_key, regions, first_seen=None, last_seen=None
         '刊登者類型': POSTER_TYPE.get(post.get('poster_type'), UNKNOWN),
         '刊登者編碼': short_hash('fb', raw['author_id']),
         '刊登平台刊登時間': raw['posted_at'][:10],
-        # 同一段文字（跨社團、跨日重貼）裡的同一個單位＝同一群
-        '重複物件群組編碼': short_hash('fb', post['tk'], unit_key),
+        '重複物件群組編碼': group_key(raw, post, unit, unit_key, city, district),
         '電費計價方式': ELECTRICITY_TYPE.get(post.get('electricity_type'), EMPTY),
         '每度電價': _num(post.get('electricity_per_kwh')),
         '貼文內編號': unit_key,
         # 雅房、分租套房所在那一層的格局，寫法同格局編碼
         '整層格局': layout_code(None, post.get('flat_n_bathroom'), post.get('flat_n_bedroom'),
                             post.get('flat_n_living_room')),
+        '路名': normalize_road(post.get('road_name')) or EMPTY,
     }
 
 
+def full_headers(headers):
+    return list(headers) + [name for name in EXTRA_HEADERS if name not in headers]
+
+
 def rows(headers, raws, posts, regions, heat=None):
-    '''headers：1.0 欄位表。raws：{post_id: raw 列}（只含要出貨的日包）。posts：抽取結果，依日包先後
+    '''headers：公開欄位表（還沒有 EXTRA_HEADERS 的會補在後面）。raws：{post_id: raw 列}（只含要出貨的日包）。posts：抽取結果，依日包先後
     （同一則貼文後面的蓋前面的——改過的貼文以最後一次抽取為準）。heat：{post_id: (首次, 最後, 是否關閉)}。
     回 (列的 list, 統計 dict)。'''
     latest = {}
     for post in posts:
         latest[post['post_id']] = post
     stats = {'posts': 0, 'rows': 0, 'skipped_kind': 0, 'skipped_group': 0, 'skipped_no_raw': 0}
-    full = list(headers) + list(EXTRA_HEADERS)
+    full = full_headers(headers)
     out = []
     for post_id, post in latest.items():
         raw = raws.get(post_id)

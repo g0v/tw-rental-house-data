@@ -175,7 +175,8 @@ def decorate_row(row, raw, fallback_extra, ledger_entry):
 
 def field_status(headers):
     '''`_meta.json` 的 fields：欄名（CSV 表頭）→ {status[, remove_in]}。'''
-    new = {f.zh for f in new_fields(_EnumStub())}
+    from . import schema11
+    new = {f.zh for f in new_fields(_EnumStub())} | set(schema11.NEW_NAMES)
     out = {}
     for header in headers:
         if getattr(header, 'deprecated', False):
@@ -193,8 +194,10 @@ class _EnumStub:
 
 
 def build_meta(kind, period, generated_at, vendor_rows, headers, parser_versions=None,
-               known_issues=None):
-    '''zip 內的 `_meta.json`（§3.2）。vendor_rows：{vendor 名: 列數}（含 `_total` 會被略過）。'''
+               known_issues=None, version=DATASET_VERSION, vendor_extra=None):
+    '''zip 內的 `_meta.json`（§3.2）。vendor_rows：{vendor 名: 列數}（含 `_total` 會被略過）。
+    vendor_extra：{vendor 名: 要併進該 vendor 條目的 dict}（1.1 的臉書列：貼文數、日包起訖）。'''
+    schema_url = SCHEMA_URL.replace(DATASET_VERSION, version)
     vendors = {}
     for name, rows in vendor_rows.items():
         if name == '_total':
@@ -202,17 +205,18 @@ def build_meta(kind, period, generated_at, vendor_rows, headers, parser_versions
         entry = {'rows': rows}
         if parser_versions and parser_versions.get(name):
             entry['parser_versions'] = parser_versions[name]
+        entry.update((vendor_extra or {}).get(name) or {})
         vendors[name] = entry
     return {
-        'dataset_version': DATASET_VERSION,
+        'dataset_version': version,
         'encoding': 'utf-8',
         'kind': kind,
         'period': period,
         'generated_at': generated_at.isoformat(timespec='seconds'),
         'vendors': vendors,
         'rows': sum(entry['rows'] for entry in vendors.values()),
-        'schema_url': SCHEMA_URL,
-        'codebook_url': SCHEMA_URL + '#編碼表',
+        'schema_url': schema_url,
+        'codebook_url': schema_url + '#編碼表',
         'fields': field_status(headers),
         'known_issues': known_issues or [],
     }

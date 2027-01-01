@@ -61,8 +61,17 @@ def inner_data_size(path, suffix):
 
 
 def zip_counts(path):
-    """讀 zip 內 metadata json；沒有就退回數 CSV 行數。"""
+    """各來源的列數：_meta.json 的 vendors（1.0 起；消除重複的包只有它分得出來源）→
+    zip 內 metadata json → 都沒有就退回數 CSV 行數。"""
     with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            if os.path.basename(name) != META_NAME:
+                continue
+            vendors = json.loads(z.read(name)).get('vendors') or {}
+            if vendors:
+                sources = [{'name': VENDOR_UI_NAME.get(k, k), 'count': v['rows']}
+                           for k, v in vendors.items()]
+                return sum(s['count'] for s in sources), sources
         metas = [n for n in z.namelist() if is_data_file(n, '.json')]
         if metas:
             meta = json.loads(z.read(metas[0]))

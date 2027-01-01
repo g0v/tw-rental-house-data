@@ -47,7 +47,7 @@ unset IFS
 
 mv $tempDir/raw/tw-rental-data/*-raw.csv $tempDir/raw
 
-# 全部是 1.0 月包 → 1.0 的合併與去重；全部是 0.3 → 照舊；混在一起不能併（欄位表不同）
+# 全部是 1.x 且同一版 → 該版的合併與去重；全部是 0.3 → 照舊；混在一起不能併（欄位表不同）
 nMeta=$(ls $tempDir/meta | wc -l)
 if [ "$nMeta" != 0 ] && [ "$nMeta" != "$nZip" ]; then
   echo "!!! $nZip 個月包裡只有 $nMeta 個是 schema 1.0，欄位表不同不能合併"
@@ -60,10 +60,13 @@ if [ "$nMeta" = 0 ]; then
   echo "Merge files..."
   (cd $tempDir; clickhouse local --queries-file merge-multiple.sql)
 else
-  cp merge-raw-1.0.sql dedup-1.0.sql $tempDir
-  echo "Merge files... (schema 1.0)"
-  (cd $tempDir; clickhouse local --queries-file merge-raw-1.0.sql; \
-    ln -s result/raw.csv dedup-in.csv; clickhouse local --queries-file dedup-1.0.sql)
+  # 各月包要同一版（1.0 與 1.1 的欄位表不同）；--version-of 遇到不一致會印原因、exit 3
+  version=$(python3 meta.py --version-of $tempDir/meta/*.json) || exit 3
+  [ -f "merge-raw-$version.sql" ] && [ -f "dedup-$version.sql" ] || { echo "!!! 不認得資料集版本 $version"; exit 1; }
+  cp merge-raw-$version.sql dedup-$version.sql $tempDir
+  echo "Merge files... (schema $version)"
+  (cd $tempDir; clickhouse local --queries-file merge-raw-$version.sql; \
+    ln -s result/raw.csv dedup-in.csv; clickhouse local --queries-file dedup-$version.sql)
 fi
 
 ls -l $tempDir/result/raw.csv

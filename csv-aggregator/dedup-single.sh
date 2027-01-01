@@ -35,11 +35,13 @@ fi
 
 mv $tempDir/raw/tw-rental-data/*-raw.csv $tempDir/raw
 
-# schema 1.0 的月包帶 _meta.json：改以「重複物件群組編碼」合併（dedup-1.0.sql），
+# schema 1.0 起的月包帶 _meta.json：改以「重複物件群組編碼」合併（dedup-<版本>.sql），
 # 產物也附 _meta.json；沒有的（0.3）照舊
 sql=dedup-single.sql
 if [ -f "$tempDir/raw/tw-rental-data/_meta.json" ]; then
-  sql=dedup-1.0.sql
+  version=$(python3 meta.py --version-of "$tempDir/raw/tw-rental-data/_meta.json")
+  sql=dedup-$version.sql
+  [ -f "$sql" ] || { echo "!!! 沒有 $sql：不認得資料集版本 $version"; exit 1; }
   ln -s "$(ls $tempDir/raw/*-raw.csv)" $tempDir/dedup-in.csv
 fi
 cp $sql $tempDir
@@ -50,7 +52,7 @@ echo "Merge files... ($sql)"
 ls -l $tempDir/result/deduplicated.csv
 
 mv $tempDir/result/deduplicated.csv "$tempDir/tw-rental-data/$targetName-deduplicated.csv"
-if [ $sql = dedup-1.0.sql ]; then
+if [ $sql != dedup-single.sql ]; then
   python3 meta.py --kind deduplicated --csv "$tempDir/tw-rental-data/$targetName-deduplicated.csv" \
     --out $tempDir/tw-rental-data/_meta.json $tempDir/raw/tw-rental-data/_meta.json
 fi

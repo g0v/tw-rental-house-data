@@ -11,9 +11,14 @@ from twrhctl.base import BaseCommand, CommandError
 from twrhctl import tz as timezone   # make_aware／localtime 同介面
 from twrhctl.export import RawExport
 
-# 公開資料集版本（docs/schema-1.0-draft.md §3.9）：1.0 自 202612 月包起。
-# TWRH_EXPORT_SCHEMA=0.3 是停損開關（1.0 驗收沒過、當月照 0.3 出）；2026 年度包也用 0.3
-DEFAULT_SCHEMA = environ.get('TWRH_EXPORT_SCHEMA') or '1.0'
+# 公開資料集版本（docs/schema-1.0-draft.md §3.9、§3.11）：1.0 自 202612 月包起、1.1 自 202701 月包起。
+# TWRH_EXPORT_SCHEMA 是停損開關（新版驗收沒過、當月照舊版出）；2026 年度包用 0.3
+DEFAULT_SCHEMA = environ.get('TWRH_EXPORT_SCHEMA') or '1.1'
+# 1.1 的月包併入臉書租屋社團的列。TWRH_EXPORT_FB=0（或 --no-fb）＝只出 591 的列，給臉書那一段
+# 出事、要先把 591 出貨時用
+FB_ENABLED = environ.get('TWRH_EXPORT_FB', '1') != '0'
+# 臉書列併不進去的 exit code：flow 的 export stage 認它——月包沒出，但不擋當天的爬取
+EXIT_FB_FAILED = 4
 
 # TODO: uniq support postgres only
 
@@ -120,9 +125,18 @@ class Command(BaseCommand):
         parser.add_argument(
             '--schema',
             default=DEFAULT_SCHEMA,
-            choices=['0.3', '1.0'],
-            help='公開資料集版本：1.0（預設）或 0.3（舊欄位表，年度包與停損用）'
+            choices=['0.3', '1.0', '1.1'],
+            help='公開資料集版本：1.1（預設，202701 起）、1.0（202612 與 2026Q4）或 0.3（舊欄位表，年度包用）'
         )
+
+        parser.add_argument(
+            '--no-fb',
+            action='store_true',
+            help='1.1：不併入臉書租屋社團的列（同 TWRH_EXPORT_FB=0）'
+        )
+
+        parser.add_argument('--fb-packs', help='1.1：臉書日包的本機目錄（預設讀 TWRH_RAW_BUCKET 的 raw/fb-rental/）')
+        parser.add_argument('--fb-extract', help='1.1：臉書抽取結果的本機目錄（預設讀 bucket 的 fbrental/extract/）')
 
         parser.add_argument(
             '--no-upload',
@@ -179,7 +193,7 @@ class Command(BaseCommand):
 
         if all_in_one:
           self.export_everything(from_date, to_date, options['outfile'], source=source,
-                                 schema=schema, upload=upload,
+                                 schema=schema, upload=upload, fb=self.fb_options(options),
                                  # --both 的窗比 -t 多一天（這裡的 to_date 已 +1、
                                  # export_everything 再 +1 當排他上界）——0.3 起的既有行為
                                  last_day=to_date)
@@ -222,7 +236,7 @@ class Command(BaseCommand):
     def price_ledger(self, schema, as_of, upload=True):
         '''1.0 的「首見月租金」「價格變動次數」要的價格帳（rental/pricehist.py），as-of 窗尾那天。
         帳建不起來不擋出貨：兩欄整欄 '-'（實驗中欄位），印 !!! 留給事後補。'''
-        if schema != '1.0':
+        if schema not in ('1.0', '1.1'):
             return None
         from rental import pricehist
         as_of = as_of.date() if hasattr(as_of, 'date') else as_of
@@ -234,15 +248,72 @@ class Command(BaseCommand):
             print('!!! 價格帳建不起來，「首見月租金」「價格變動次數」本次不出值：{!r}'.format(err))
             return None
 
-    def write_meta(self, tmp_dir, tool, period, kind='raw'):
-        '''schema 1.0：zip 內附 `_meta.json`（版本、列數、欄位狀態；§3.2）。'''
-        from twrhctl.export import schema10
+    @staticmethod
+    def fb_options(options):
+        '''臉書列的來源設定；None＝不併（--no-fb／TWRH_EXPORT_FB=0）。'''
+        if options.get('no_fb') or not FB_ENABLED:
+            return None
+        return {'packs': options.get('fb_packs'), 'extract': options.get('fb_extract')}
+
+    def append_fb(self, tmp_dir, prefix, tool, period, fb):
+        '''1.1：把該月臉書租屋社團的列接到 591 的列後面。回 schema11.append_fb_rows 的 info。
+        任何失敗都收成 CommandError(EXIT_FB_FAILED)：月包不出（不拿少了一個來源的包默默出貨）、
+        發 Slack；flow 看到這個 exit code 不擋當天的爬取。'''
+        from rental import enums
+        from twrhctl.commands.fbdaily import notify
+        from twrhctl.export import schema11
+        try:
+            if len(period) != 7:
+                raise ValueError('臉書的列只能整月併入，這次的期間是 {}'.format(period))
+            from fbrental import monthly
+            if fb.get('packs') or fb.get('extract'):
+                if not (fb.get('packs') and fb.get('extract')):
+                    raise ValueError('--fb-packs 與 --fb-extract 要一起給')
+                source = monthly.DirSource(fb['packs'], fb['extract'])
+            else:
+                bucket = environ.get('TWRH_RAW_BUCKET')
+                if not bucket:
+                    raise ValueError('沒有臉書資料的來源：設 TWRH_RAW_BUCKET，或給 --fb-packs／--fb-extract')
+                source = monthly.S3Source(bucket)
+            info = schema11.append_fb_rows(
+                path.join(tmp_dir, '{}-raw.csv'.format(prefix)), path.join(tmp_dir, '{}-raw.json'.format(prefix)),
+                [h.zh for h in tool.headers], period.replace('-', ''), source, schema11.enum_regions(enums))
+            if not info['rows']:
+                raise ValueError('{} 沒有任何臉書列（有抽取結果的日包 {} 天、還沒抽取的 {} 天）'.format(
+                    period, len(info['dates']), len(info['not_extracted'])))
+        except Exception as err:  # noqa: BLE001
+            text = ':warning: {} 月包沒出：臉書租屋社團的列併不進去（{!r}）\n修好後重跑 `twrhctl export -p`；' \
+                   '要先只出 591 的列：加 `--no-fb`'.format(period, err)
+            print('!!! ' + text, flush=True)
+            notify(text, print)
+            raise CommandError('臉書列併入失敗', returncode=EXIT_FB_FAILED)
+        tool.vendor_stats[info['vendor']] = info['rows']
+        tool.vendor_stats['_total'] += info['rows']
+        return info
+
+    def write_meta(self, tmp_dir, tool, period, kind='raw', schema='1.0', fb_info=None):
+        '''schema 1.0 起：zip 內附 `_meta.json`（版本、列數、欄位狀態；§3.2）。'''
+        from twrhctl.export import schema10, schema11
+        from rental import vendors as vendor_registry
         parser_versions = None
         if tool.window is not None and tool.window.parser_versions:
+            # parser 版本只屬於爬蟲來源（vendor 登錄裡的）；臉書的列沒有
+            crawled = {ref.name for ref in vendor_registry.all()}
             parser_versions = {name: tool.window.parser_versions
-                               for name in tool.vendor_stats if name != '_total'}
+                               for name in tool.vendor_stats if name in crawled}
+        known_issues, vendor_extra = [], None
+        if fb_info:
+            known_issues = list(schema11.FB_KNOWN_ISSUES)
+            if fb_info['not_extracted']:
+                known_issues.append('臉書租屋社團的列：缺 {} 的日包（出貨時還沒有抽取結果）'.format(
+                    '、'.join(fb_info['not_extracted'])))
+            vendor_extra = {fb_info['vendor']: {'posts': fb_info['posts'],
+                                                'packs': [fb_info['dates'][0], fb_info['dates'][-1]]}}
+        elif schema == '1.1':
+            known_issues = ['本期沒有臉書租屋社團的列']
         meta = schema10.build_meta(kind, period, timezone.localtime(), tool.vendor_stats,
-                                   tool.headers, parser_versions=parser_versions)
+                                   tool.headers, parser_versions=parser_versions,
+                                   known_issues=known_issues, version=schema, vendor_extra=vendor_extra)
         with open(path.join(tmp_dir, '_meta.json'), 'w', encoding='utf-8') as fh:
             json.dump(meta, fh, ensure_ascii=False, indent=1)
 
@@ -271,7 +342,7 @@ class Command(BaseCommand):
                 zip.write(path.join(tmp_dir, f), arcname=path.join(self.default_export_dir, f))
 
     def export_everything(self, from_date, to_date, prefix, source='db', schema='0.3',
-                          upload=True, last_day=None):
+                          upload=True, last_day=None, fb=None):
         # last_day＝窗內最後一個日曆日（價格帳的 as-of、_meta 的 period）。periodic 傳進來的
         # to_date 就是它；--both 傳的是已 +1 的排他上界，由呼叫端另給（下面再 +1 是 0.3 起的
         # 既有行為：SnapshotWindow 逐日找檔，多出來那天沒有檔就略過）
@@ -294,8 +365,16 @@ class Command(BaseCommand):
             outfile='{}-raw'.format(outfile_prefix)
         )
 
-        if schema == '1.0':
-            self.write_meta(tmp_dir, raw, self.period_of(from_date, last_day))
+        if schema in ('1.0', '1.1'):
+            period = self.period_of(from_date, last_day)
+            fb_info = None
+            if schema == '1.1' and fb is not None:
+                try:
+                    fb_info = self.append_fb(tmp_dir, prefix, raw, period, fb)
+                except CommandError:
+                    shutil.rmtree(tmp_dir)
+                    raise
+            self.write_meta(tmp_dir, raw, period, schema=schema, fb_info=fb_info)
         self.zip_everything(tmp_dir, prefix, 'raw')
         shutil.rmtree(tmp_dir)
 
@@ -324,7 +403,7 @@ class Command(BaseCommand):
             return first.strftime('%Y-%m')
         return '{}..{}'.format(first.isoformat(), last.isoformat())
 
-    def handle_periodic(self, source='db', schema='0.3'):
+    def handle_periodic(self, source='db', schema='0.3', fb=None):
         today = self.target_now()
 
         # 每月 1 日出「上個月」（2026-09-07）。S3a 起來源是 snapshot 分區、日期顯式，
@@ -341,7 +420,7 @@ class Command(BaseCommand):
         self.export_everything(
             timezone.make_aware(datetime.combine(last_month_start, datetime.min.time())),
             timezone.make_aware(datetime.combine(last_month_end, datetime.min.time())),
-            month_prefix, source=source, schema=schema)
+            month_prefix, source=source, schema=schema, fb=fb)
 
         # don't do quarterly & annual export during periodic task,
         # as this task has to be run in a more powerful instance
@@ -364,6 +443,7 @@ class Command(BaseCommand):
         is_periodic = options['is_periodic'] is not False
 
         if is_periodic:
-            self.handle_periodic(source=options['source'], schema=options['schema'])
+            self.handle_periodic(source=options['source'], schema=options['schema'],
+                                 fb=self.fb_options(options))
         else:
             self.handle_manual(**options)

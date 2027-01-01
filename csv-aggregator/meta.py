@@ -3,6 +3,7 @@
 
     meta.py --kind deduplicated --csv result/deduplicated.csv --out tw-rental-data/_meta.json \\
             [--period 2026-Q4] <來源月包的 _meta.json>...
+    meta.py --version-of <來源月包的 _meta.json>...     # 只印版本；各包不一致 exit 3
 
 版本、說明頁網址照來源月包；列數與各平台列數由產物 CSV 實算；欄位狀態：與月包同名的欄
 沿用月包的狀態，聚合自己產生的欄（重複物件數、常見約略地點…）依下表。只用標準函式庫。
@@ -26,6 +27,18 @@ DERIVED_FROM = {
 EXPERIMENTAL = {'最低月租金', '最高月租金', '刊登者數'}   # 1.0 的 Deduplicated 新增
 
 
+def version_of(paths):
+    '''來源月包的 dataset_version；不一致就說明並 exit 3（呼叫的腳本當成「這一期不能併」）。'''
+    versions = set()
+    for path in paths:
+        with open(path, encoding='utf-8') as fh:
+            versions.add(str(json.load(fh).get('dataset_version')))
+    if len(versions) != 1:
+        sys.stderr.write('!!! 來源月包的 dataset_version 不一致：{}\n'.format(sorted(versions)))
+        sys.exit(3)
+    return versions.pop()
+
+
 def field_status(header, source_fields):
     out = {}
     for name in header:
@@ -41,6 +54,9 @@ def field_status(header, source_fields):
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == '--version-of':
+        print(version_of(sys.argv[2:]))
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument('--kind', required=True, choices=['raw', 'deduplicated'])
     ap.add_argument('--csv', required=True)
