@@ -77,17 +77,17 @@
       "data_ver": "1.0",
       "time": "4",
       "type": "消除重複住宅",
-      "total_count": 257510,
+      "total_count": 261718,
       "sources": [
         {
           "name": "591",
-          "count": 257510
+          "count": 261718
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 152430942,
+          "size_byte": 154919930,
           "download_url": {
             "isS3": true
           }
@@ -407,17 +407,17 @@
       "data_ver": "1.0",
       "time": "12",
       "type": "消除重複住宅",
-      "total_count": 140043,
+      "total_count": 141528,
       "sources": [
         {
           "name": "591",
-          "count": 140043
+          "count": 141528
         }
       ],
       "files": [
         {
           "format": "csv",
-          "size_byte": 83578674,
+          "size_byte": 84474399,
           "download_url": {
             "isS3": true
           }
@@ -440,7 +440,7 @@
       "files": [
         {
           "format": "csv",
-          "size_byte": 15093899,
+          "size_byte": 15093908,
           "download_url": "https://twrh.s3.ap-northeast-3.amazonaws.com/2026/%5B202612%5D%5BCSV%5D%5BPreview%5D%20TW-Rental-Data.zip"
         }
       ],
