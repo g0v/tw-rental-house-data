@@ -110,7 +110,7 @@ class Engine:
             con.execute(f'create view {name} as {sql}')
             self.tables[name] = doc
 
-        con.execute("set TimeZone = 'Asia/Taipei'")   # 時間一律以台北時間呈現
+        con.execute("set global TimeZone = 'Asia/Taipei'")   # global：每次查詢開的 cursor 都要吃到
         con.execute('set enable_external_access = false')
         con.execute('set lock_configuration = true')
         self.con = con
