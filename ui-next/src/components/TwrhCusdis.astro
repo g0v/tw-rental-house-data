@@ -28,17 +28,20 @@ const pageId = Astro.url.pathname
         開 issue 告訴我們。
       </p>
       <script is:inline>
-        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，8 秒內沒收到就顯示替代說明
+        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，5 秒內沒收到就收起留言框、顯示替代說明
         ;(function () {
           var note = document.getElementById('cusdis_fallback')
+          var thread = document.getElementById('cusdis_thread')
           var timer = setTimeout(function () {
             note.hidden = false
-          }, 8000)
+            thread.hidden = true
+          }, 5000)
           window.addEventListener('message', function (e) {
             try {
               if (JSON.parse(e.data).from === 'cusdis') {
                 clearTimeout(timer)
                 note.hidden = true
+                thread.hidden = false
               }
             } catch (err) {}
           })
