@@ -260,7 +260,7 @@ class SnapshotWindow:
             schema10.decorate_row(row, raw, self._extra.get(hid), lambda: self._ledger_entry(hid))
         if self.schema == '1.1':
             from . import schema11
-            schema11.decorate_row(row)
+            schema11.decorate_row(row, raw)
         return row
 
     def _ledger_entry(self, hid):
