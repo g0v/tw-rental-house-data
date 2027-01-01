@@ -51,7 +51,7 @@ mv $tempDir/raw/tw-rental-data/*-raw.csv $tempDir/raw
 nMeta=$(ls $tempDir/meta | wc -l)
 if [ "$nMeta" != 0 ] && [ "$nMeta" != "$nZip" ]; then
   echo "!!! $nZip 個月包裡只有 $nMeta 個是 schema 1.0，欄位表不同不能合併"
-  echo "    1.0 的跨月包：其餘月份以 twrhctl export --schema 1.0 重出；0.3 的：1.0 那幾個月以 --schema 0.3 重出"
+  echo "    往新版對齊：舊月份以 twrhctl export --schema <新版> 重出後再併（docs/schema-1.0-draft.md §3.12）"
   exit 3
 fi
 

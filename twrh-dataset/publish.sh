@@ -113,7 +113,7 @@ $name 未出：缺月包$missing"
   rm -rf "$dir"
   if [ $rc = 3 ]; then
     PERIOD_NOTES="$PERIOD_NOTES
-$name 未出：各月包的資料集版本不一致"
+$name 未出：各月包的資料集版本不一致（舊月份以新版重新匯出後人工合併，見 schema-1.0-draft §3.12）"
     echo "!!! $name 跳過：各月包的資料集版本不一致（見上方訊息）"; return 0
   fi
   [ $rc = 0 ] || return 1
