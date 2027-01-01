@@ -310,3 +310,69 @@ class CostTests(unittest.TestCase):
         self.assertEqual(tables['daily'][1], ('2026-12-28', 2, 5, 5, 0.3))
         self.assertEqual([(r[0], r[4]) for r in tables['weekly']], [('2026-W52', 0.3), ('2026-W53', 0.3)])
         self.assertEqual(tables['monthly'], [('2026-12', 3, 15, 11, 0.6)])
+
+
+class PreviewTest(unittest.TestCase):
+    '''預覽資料集：抽取結果 → 1.0 欄名的列。'''
+    HEADERS = ['物件編號', '租屋平台', '縣市', '鄉鎮市區', '房屋出租狀態', '月租金', '押金金額', '物件類型',
+               '刊登者類型', '重複物件群組編碼', '約略地點_x']
+
+    def setUp(self):
+        from fbrental import preview
+        self.preview = preview
+        self.regions = preview.Regions({'臺北市': 11, '不明': 65535}, {'臺北市松山區': 1105})
+        self.raw = {'post_id': 'p1', 'permalink': 'https://example.test/p1', 'author_id': 'a1',
+                    'posted_at': '2026-12-30T02:54:10+08:00', 'poster_expectation': 'public'}
+        self.post = {'post_id': 'p1', 'tk': 'k1', 'post_kind': '出租', 'region_city': '台北市',
+                     'region_district': '松山區', 'deposit_months': 2, 'poster_type': '房客',
+                     'units': [{'unit_label': 'A', 'property_type': '雅房', 'monthly_price_twd': 9500},
+                               {'unit_label': None, 'property_type': '套房', 'monthly_price_twd': None}]}
+
+    def rows(self, raws=None, posts=None, heat=None):
+        rows, stats = self.preview.rows(self.HEADERS, raws or {'p1': self.raw}, posts or [self.post],
+                                        self.regions, heat)
+        names = self.HEADERS + list(self.preview.EXTRA_HEADERS)
+        return [dict(zip(names, row)) for row in rows], stats
+
+    def test_one_row_per_unit_with_1_0_codes(self):
+        rows, stats = self.rows()
+        self.assertEqual(stats['rows'], 2)
+        second, first = rows     # 依物件編號排序：'#' 在字母前
+        self.assertEqual((first['物件編號'], first['貼文內編號']), ('p1-A', 'A'))
+        self.assertEqual((first['縣市'], first['鄉鎮市區'], first['物件類型']), (11, 1105, 3))
+        self.assertEqual((first['押金金額'], first['刊登者類型'], first['約略地點_x']), (19000, 3, '-'))
+        self.assertEqual((second['物件編號'], second['物件類型'], second['月租金'], second['押金金額']),
+                         ('p1-#2', 9, '-', '-'))
+        self.assertNotEqual(first['重複物件群組編碼'], second['重複物件群組編碼'])
+
+    def test_layout_codes_and_url_only_for_public_groups(self):
+        post = dict(self.post, flat_n_bedroom=3, flat_n_living_room=1, flat_n_bathroom=2,
+                    units=[dict(self.post['units'][0], n_bedroom=1)])
+        headers = self.HEADERS + ['物件網址', '格局編碼（陽台/衛浴/房/廳）']
+        rows, _ = self.preview.rows(headers, {'p1': dict(self.raw, poster_expectation='open_apply')}, [post],
+                                    self.regions)
+        row = dict(zip(headers + list(self.preview.EXTRA_HEADERS), rows[0]))
+        self.assertEqual((row['格局編碼（陽台/衛浴/房/廳）'], row['整層格局'], row['物件網址']),
+                         ('_00000100', '_00020301', '-'))
+        self.assertEqual(self.preview.layout_code(None, None, None, None), '-')
+        self.assertEqual(self.preview.layout_code(None, 1.5, 3, 1), '_00010301')   # 小數無條件捨去
+
+    def test_screened_group_and_non_rental_are_left_out(self):
+        _, stats = self.rows(raws={'p1': dict(self.raw, poster_expectation='screened')})
+        self.assertEqual((stats['rows'], stats['skipped_group']), (0, 1))
+        _, stats = self.rows(posts=[dict(self.post, post_kind='求租')])
+        self.assertEqual((stats['rows'], stats['skipped_kind']), (0, 1))
+
+    def test_later_extraction_wins_and_status_follows_post_and_heat(self):
+        edited = dict(self.post, units=[dict(self.post['units'][0], monthly_price_twd=9000)])
+        rows, _ = self.rows(posts=[self.post, edited], heat={'p1': ('2026-12-30T03:00:00+08:00',
+                                                                    '2026-12-31T03:00:00+08:00', True)})
+        self.assertEqual([(r['月租金'], r['房屋出租狀態']) for r in rows], [(9000, 1)])
+        rows, _ = self.rows(posts=[dict(self.post, closed_at_post=True)])
+        self.assertEqual({r['房屋出租狀態'] for r in rows}, {2})
+
+    def test_same_text_in_another_post_shares_the_group(self):
+        other = dict(self.post, post_id='p2')
+        rows, _ = self.rows(raws={'p1': self.raw, 'p2': dict(self.raw, post_id='p2')}, posts=[self.post, other])
+        groups = {r['物件編號']: r['重複物件群組編碼'] for r in rows}
+        self.assertEqual(groups['p1-A'], groups['p2-A'])
