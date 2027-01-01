@@ -12,6 +12,8 @@ from decimal import Decimal
 from scrapy_twrh.items import GenericHouseItem, RawHouseItem
 from scrapy_twrh.spiders import enums
 
+from .conftest import load_fixture
+
 WHOLE_FLOOR = '20260820-detail-whole-floor.html'
 SUITE_ROOFTOP = '20260820-detail-suite-rooftop.html'
 SHARED_SUITE_OWNER = '20260820-detail-shared-suite-owner.html'
@@ -20,6 +22,9 @@ ROOM_FEMALE_ONLY = '20260820-detail-room-female-only.html'
 PLAIN_BALCONY = '20260820-detail-room-plain-balcony.html'
 PARKING = '20260820-detail-parking.html'
 NOT_FOUND = '20260820-detail-not-found.html'
+SUITE_AGENT = '20261231-detail-suite-agent.html'
+WHOLE_BUILDING = '20261231-detail-whole-building.html'
+FLOOR_RANGE = '20261231-detail-floor-range.html'
 
 EVERY_HOUSE = [
     WHOLE_FLOOR, SUITE_ROOFTOP, SHARED_SUITE_OWNER,
@@ -38,7 +43,8 @@ def house(spider, detail_response):
     return parse
 
 
-@pytest.mark.parametrize('fixture', EVERY_HOUSE + [PARKING])
+@pytest.mark.parametrize(
+    'fixture', EVERY_HOUSE + [PARKING, SUITE_AGENT, WHOLE_BUILDING, FLOOR_RANGE])
 def test_parse_every_house_without_an_error(house, fixture):
     '''#204: a missing row used to raise TypeError and drop the whole house'''
     assert house(fixture)['deal_status'] == enums.DealStatusType.OPENED
@@ -79,6 +85,53 @@ def test_parse_a_basement(house):
     assert basement['floor'] == -1
     assert basement['total_floor'] == 36
     assert basement['property_type'] == enums.PropertyType.雅房
+
+
+def test_parse_a_whole_building(house):
+    '''整棟/3F, the whole building is marked as floor 0'''
+    building = house(WHOLE_BUILDING)
+
+    assert building['floor'] == 0
+    assert building['total_floor'] == 3
+    assert building['is_rooftop'] is False
+    assert building['building_type'] == enums.BuildingType.透天
+
+
+def test_parse_a_range_of_floors(house):
+    '''1F~3F/3F, the lowest floor of the range is the floor'''
+    floors = house(FLOOR_RANGE)
+
+    assert floors['floor'] == 1
+    assert floors['total_floor'] == 3
+    assert floors['dist_to_highest_floor'] == 2
+    # tagged 社會住宅 and still one price, so no range to report
+    assert floors['monthly_price'] == 27500
+    assert 'min_monthly_price' not in floors
+
+
+def test_read_the_deposit_591_words_as_months_of_rent(house):
+    '''押金二個月租金, what 591 says in 2026-12 where it said 押金二個月'''
+    building = house(WHOLE_BUILDING)
+
+    assert building['deposit_type'] == enums.DepositType.月
+    assert building['n_month_deposit'] == 2
+    assert building['deposit'] == 69000
+
+
+@pytest.mark.parametrize('text,deposit_type,amount', [
+    ('押金40,000元', enums.DepositType.定額, 40000),
+    ('押金面議', enums.DepositType.面議, None),
+    ('免押金', enums.DepositType.其他, None),
+])
+def test_read_a_deposit_which_is_not_months_of_rent(spider, detail_response, text, deposit_type, amount):
+    '''591 prefixes every form with 押金 now; only the months form used to survive that'''
+    body = load_fixture(WHOLE_BUILDING).replace(' 押金二個月租金 ', ' %s ' % text)
+    assert text in body
+    items = list(spider.default_parse_detail(detail_response(body=body)))
+    building = [item for item in items if isinstance(item, GenericHouseItem)][0]
+
+    assert building['deposit_type'] == deposit_type
+    assert building['deposit'] == amount
 
 
 def test_stop_at_the_property_type_for_a_parking_lot(house):
@@ -202,6 +255,15 @@ def test_read_an_agency_contact(house):
     assert whole_floor['contact'] == enums.ContactType.房仲
     assert whole_floor['author'] == '0900000001'
     assert whole_floor['agent_org'] == '經紀業: 範例不動產有限公司'
+
+
+def test_read_an_agent_contact(house):
+    '''代理人 is neither the owner nor an agency, and has no 經紀業'''
+    agent = house(SUITE_AGENT)
+
+    assert agent['contact'] == enums.ContactType.代理人
+    assert agent['author'] == '0900000011'
+    assert 'agent_org' not in agent
 
 
 def test_read_an_owner_contact(house):
