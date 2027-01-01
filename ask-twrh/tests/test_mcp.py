@@ -44,7 +44,7 @@ class McpTest(unittest.TestCase):
 
     def test_tools_list(self):
         tools = mcp.handle(rpc('tools/list'), self.engine)['result']['tools']
-        self.assertEqual([t['name'] for t in tools], ['describe', 'query'])
+        self.assertEqual([t['name'] for t in tools], ['describe', 'query', 'photos'])
 
     def test_query(self):
         is_error, text = self.call('query', {'sql': 'select count(*) n from houses'})
@@ -69,6 +69,85 @@ class McpTest(unittest.TestCase):
         self.assertEqual(mcp.handle(rpc('tools/call', {'name': 'rm'}), self.engine)['error']['code'], -32602)
         self.assertEqual(mcp.handle(rpc('resources/list'), self.engine)['error']['code'], -32601)
         self.assertEqual(mcp.handle('hi', self.engine)['error']['code'], -32600)
+
+
+def png_bytes(size=(1600, 1200)):
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new('RGB', size, (200, 30, 30)).save(out, format='PNG')
+    return out.getvalue()
+
+
+class PhotosTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.engine = Engine(cls.tmp.name, fixtures.build(cls.tmp.name)).open()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_only_591_image_hosts_are_fetched(self):
+        from dataquery import photos
+        asked = []
+
+        def fetcher(url):
+            asked.append(url)
+            return png_bytes()
+
+        blocks, is_error = photos.content(self.engine, 'h1', fetcher=fetcher)
+        self.assertFalse(is_error)
+        self.assertEqual(asked, ['https://img1.591.com.tw/house/a.jpg!1000x.water2.jpg',
+                                 'https://img2.591.com.tw/house/b.jpg'])
+        images = [b for b in blocks if b['type'] == 'image']
+        self.assertEqual(len(images), 2)
+        self.assertIn('共 8 張', blocks[0]['text'])
+
+    def test_images_are_shrunk_and_reencoded(self):
+        import base64
+        import io
+        from PIL import Image
+        from dataquery import photos
+        blocks, _ = photos.content(self.engine, 'h1', limit=1, fetcher=lambda url: png_bytes())
+        images = [b for b in blocks if b['type'] == 'image']
+        self.assertEqual(len(images), 1)
+        image = Image.open(io.BytesIO(base64.b64decode(images[0]['data'])))
+        self.assertEqual((image.format, max(image.size)), ('JPEG', photos.LONG_EDGE))
+
+    def test_limit_is_capped(self):
+        from dataquery import photos
+        self.assertEqual(photos.MAX_PER_CALL, 6)
+        blocks, _ = photos.content(self.engine, 'h1', limit=99, fetcher=lambda url: png_bytes((10, 10)))
+        self.assertEqual(len([b for b in blocks if b['type'] == 'image']), 2)
+
+    def test_failures(self):
+        from dataquery import photos
+
+        def broken(url):
+            raise OSError('boom')
+
+        blocks, is_error = photos.content(self.engine, 'h1', fetcher=broken)
+        self.assertTrue(is_error)
+        self.assertIn('抓不到', blocks[0]['text'])
+        blocks, is_error = photos.content(self.engine, 'h1', fetcher=lambda url: b'not an image')
+        self.assertTrue(is_error)
+        blocks, is_error = photos.content(self.engine, 'nope', fetcher=broken)
+        self.assertTrue(is_error)
+        # 沒有照片不是錯誤
+        blocks, is_error = photos.content(self.engine, 'h2', fetcher=broken)
+        self.assertFalse(is_error)
+        # 被排除的物件查不到
+        blocks, is_error = photos.content(self.engine, 'h5', fetcher=broken)
+        self.assertTrue(is_error)
+
+    def test_via_mcp(self):
+        with mock.patch('dataquery.photos.fetch', lambda url: png_bytes((10, 10))):
+            out = mcp.handle(rpc('tools/call', {'name': 'photos', 'arguments': {'house_id': 'h1'}}),
+                             self.engine)['result']
+        self.assertFalse(out['isError'])
+        self.assertEqual([b['type'] for b in out['content']], ['text', 'text', 'image', 'text', 'image'])
 
 
 class HandlerTest(unittest.TestCase):
@@ -98,7 +177,7 @@ class HandlerTest(unittest.TestCase):
     def test_ok(self):
         out = self.run_handler(self.event(rpc('tools/list')))
         self.assertEqual(out['statusCode'], 200)
-        self.assertEqual(len(json.loads(out['body'])['result']['tools']), 2)
+        self.assertEqual(len(json.loads(out['body'])['result']['tools']), 3)
 
     def test_auth(self):
         self.assertEqual(self.run_handler(self.event(rpc('ping'), token='wrong'))['statusCode'], 401)

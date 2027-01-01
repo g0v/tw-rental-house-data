@@ -156,6 +156,14 @@ class Engine:
             'elapsed_ms': int((time.time() - started) * 1000),
         }
 
+    def lookup(self, sql, params):
+        '''內部用的帶參數查詢（不對分析員開放）；回第一列或 None。'''
+        cur = self.con.cursor()
+        try:
+            return cur.execute(sql, params).fetchone()
+        finally:
+            cur.close()
+
     def describe(self, table=None):
         '''不給表名＝列出所有表與說明；給表名＝這張表的欄位與型別。'''
         if table is None:

@@ -4,6 +4,7 @@
 '''
 import json
 
+from . import photos
 from .engine import QueryError
 
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
@@ -37,6 +38,21 @@ TOOLS = [
             'required': ['sql'],
         },
     },
+    {
+        'name': 'photos',
+        'description': (
+            '看一戶 591 物件的照片（抽樣檢視用）：給物件編號（vendor_house_id），回傳縮小後的照片，'
+            f'一次最多 {photos.MAX_PER_CALL} 張。每個案件能看的總張數有限，先用 query 挑好要看的物件再呼叫。'
+            '只有 591 的物件有照片。'),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'house_id': {'type': 'string', 'description': '591 物件編號（vendor_house_id）'},
+                'max': {'type': 'integer', 'description': f'最多幾張（預設與上限 {photos.MAX_PER_CALL}）'},
+            },
+            'required': ['house_id'],
+        },
+    },
 ]
 
 
@@ -62,6 +78,12 @@ def call_tool(engine, name, args):
             if not isinstance(sql, str) or not sql.strip():
                 return _text('缺少 sql。', True)
             return _text(engine.run(sql, args.get('max_rows')))
+        if name == 'photos':
+            house_id = args.get('house_id')
+            if not house_id:
+                return _text('缺少 house_id。', True)
+            blocks, is_error = photos.content(engine, house_id, args.get('max'))
+            return {'content': blocks, 'isError': is_error}
     except QueryError as e:
         return _text(str(e), True)
     return None

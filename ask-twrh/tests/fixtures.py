@@ -35,9 +35,14 @@ def build(root):
             property_type, author_key, vendor_extra)'''
     write('snapshot/591/2026-12-30.parquet', rows_day1)
     write('snapshot/591/2026-12-31.parquet', rows_day2)
-    latest = f'''select * exclude (vendor_extra) from ({rows_day2})
+    imgs = '''case vendor_house_id
+        when 'h1' then '["https://img1.591.com.tw/house/a.jpg!1000x.water2.jpg",
+                         "https://evil.example.com/x.jpg", "http://img1.591.com.tw/plain-http.jpg",
+                         "https://img2.591.com.tw/house/b.jpg"]'
+        when 'h2' then '[]' end as imgs, 8 as n_imgs'''
+    latest = f'''select * exclude (vendor_extra), {imgs} from ({rows_day2})
                  union all by name
-                 select * exclude (vendor_extra) from ({rows_day1}) where vendor_house_id = 'h3' '''
+                 select * exclude (vendor_extra), {imgs} from ({rows_day1}) where vendor_house_id = 'h3' '''
     write('latest/591/daily/2026-12-30.parquet', 'select 1 as stale')
     write('latest/591/daily/2026-12-31.parquet', latest)
     write('deals/591/2026-12-31/run.parquet', '''
