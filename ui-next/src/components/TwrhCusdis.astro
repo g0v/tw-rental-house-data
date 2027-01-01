@@ -22,6 +22,28 @@ const pageId = Astro.url.pathname
         data-page-url={new URL(pageId, Astro.site).toString()}
         data-page-title={pageTitle}
       />
+      <p id="cusdis_fallback" class="mt-4 text-ink-soft" hidden>
+        留言服務暫時無法使用。有問題或想法，歡迎到
+        <a class="underline" href="https://github.com/g0v/tw-rental-house-data/issues">GitHub</a>
+        開 issue 告訴我們。
+      </p>
+      <script is:inline>
+        // Cusdis 是外部代管服務；留言框載入成功會向本頁送訊息，8 秒內沒收到就顯示替代說明
+        ;(function () {
+          var note = document.getElementById('cusdis_fallback')
+          var timer = setTimeout(function () {
+            note.hidden = false
+          }, 8000)
+          window.addEventListener('message', function (e) {
+            try {
+              if (JSON.parse(e.data).from === 'cusdis') {
+                clearTimeout(timer)
+                note.hidden = true
+              }
+            } catch (err) {}
+          })
+        })()
+      </script>
       <script is:inline async defer src="https://cusdis.com/js/cusdis.es.js" />
     </section>
   )
