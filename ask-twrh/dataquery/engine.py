@@ -10,11 +10,13 @@ import datetime
 import decimal
 import threading
 import time
+import zoneinfo
 
 import duckdb
 
 from . import catalog
 
+TAIPEI = zoneinfo.ZoneInfo('Asia/Taipei')
 ALLOWED_STATEMENTS = {duckdb.StatementType.SELECT, duckdb.StatementType.EXPLAIN}
 
 
@@ -27,6 +29,9 @@ def _plain(value, max_cell):
         return value
     if isinstance(value, decimal.Decimal):
         return float(value)
+    if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+        # DuckDB 轉成 Python 物件時用的是行程的時區（Lambda 是 UTC）；對外一律台北時間
+        return value.astimezone(TAIPEI).isoformat()
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, (list, tuple)):

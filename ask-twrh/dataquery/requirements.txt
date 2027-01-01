@@ -1,3 +1,4 @@
 duckdb==1.5.6
 pytz
+tzdata
 pillow

@@ -141,6 +141,11 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(out['rows'][0][2], 1.5)
         self.assertEqual(out['rows'][0][1], '2026-12-31T01:02:03+08:00')
 
+    def test_sql_side_uses_taipei_time(self):
+        # 台北 12/31 01:02 在 UTC 還是 12/30；SQL 裡取日期要拿到 12/31
+        self.assertEqual(self.rows("select (timestamptz '2026-12-30 17:02:03+00')::date, "
+                                   "current_setting('TimeZone')"), [['2026-12-31', 'Asia/Taipei']])
+
 
 class MissingDataTest(unittest.TestCase):
     def test_missing_tables_are_reported_not_fatal(self):
