@@ -422,13 +422,15 @@
         "name": "提供家具_桌子？",
         "desc": "是否提供桌子",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2026 年把桌子、椅子併成「桌椅」，又在 2026 年 12 月把這一項從設備清單拿掉"
       },
       {
         "name": "提供家具_椅子？",
         "desc": "是否提供椅子",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2026 年把桌子、椅子併成「桌椅」，又在 2026 年 12 月把這一項從設備清單拿掉"
       },
       {
         "name": "提供家具_電視？",
@@ -480,73 +482,85 @@
         "name": "附近有_學校？",
         "desc": "附近是否有學校",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_公園？",
         "desc": "附近是否有公園",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_百貨公司？",
         "desc": "附近是否有百貨公司",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_超商？",
         "desc": "附近是否有超商",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_傳統市場？",
         "desc": "附近是否有傳統市場",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_夜市？",
         "desc": "附近是否有夜市",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近有_醫療機構？",
         "desc": "附近是否有醫療機構",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近的捷運站數",
         "desc": "附近的捷運站數",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近的公車站數",
         "desc": "附近的公車站數",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近的火車站數",
         "desc": "附近的火車站數",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近的高鐵站數",
         "desc": "附近的高鐵站數",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       },
       {
         "name": "附近的公共自行車數（實驗中）",
         "desc": "附近的公共自行車數（實驗中）",
         "deprecatedIn": "1.0",
-        "removedIn": "1.1"
+        "removedIn": "1.1",
+        "gone": "591 於 2021 年改版後不再提供，此後一律為 -"
       }
     ]
   },

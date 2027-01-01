@@ -5,7 +5,7 @@
       <p class="text-sm text-ink-soft">選擇資料集版本</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <button
-          v-for="item in versions"
+          v-for="item in shownVersions"
           :key="item.id"
           type="button"
           class="border px-4 py-2 text-left"
@@ -24,6 +24,14 @@
             >{{ item.period
             }}{{ item.released > today ? '（尚未發行）' : '' }}</span
           >
+        </button>
+        <button
+          v-if="shownVersions.length < versions.length"
+          type="button"
+          class="border border-rule px-4 py-2 text-sm hover:border-ink"
+          @click="showAll = true"
+        >
+          顯示全部 {{ versions.length }} 個版本
         </button>
       </div>
       <p class="mt-3 text-sm leading-relaxed">
@@ -125,11 +133,40 @@
       </div>
     </section>
 
-    <p v-if="removed.length" class="mt-6 text-sm leading-relaxed text-ink-soft">
-      {{ version }} 版移除的欄位（{{ removed.length }} 個）：{{
-        removed.join('、')
-      }}。
-    </p>
+    <!-- 這一版移除的欄位：留在頁面上，拿舊程式來對的人才找得到 -->
+    <section v-if="removed.length" class="mt-10">
+      <h2
+        id="移除的欄位"
+        class="border-b-2 border-ink pb-2 font-serif text-2xl font-bold"
+      >
+        {{ version }} 版移除的欄位
+      </h2>
+      <p class="mt-3 text-sm leading-relaxed text-ink-soft">
+        以下 {{ removed.length }} 個欄位在 {{ previous }} 版還有、{{
+          version
+        }}
+        版的檔案裡已經沒有。
+      </p>
+      <div
+        v-for="field in removed"
+        :key="field.name"
+        class="border-b border-rule py-3 md:grid md:grid-cols-[14rem_1fr] md:gap-x-6"
+      >
+        <div>
+          <span class="font-medium text-ink-soft line-through">{{
+            field.name
+          }}</span>
+          <span class="mt-1 flex flex-wrap gap-1 text-xs">
+            <span class="border border-rust px-1 text-rust"
+              >{{ version }} 移除</span
+            >
+          </span>
+        </div>
+        <div class="mt-1 text-sm leading-relaxed text-ink-soft md:mt-0">
+          {{ field.desc }}。{{ field.gone ?? '' }}
+        </div>
+      </div>
+    </section>
 
     <!-- 編碼表 -->
     <section class="mt-12">
@@ -200,7 +237,12 @@ const props = defineProps<{
   today: string
 }>()
 
-const versions = datasetVersions
+// 新在前。五個以內全部顯示；六個以上只顯示最新四個，第五個位置是「顯示全部」
+const versions = [...datasetVersions].reverse()
+const showAll = ref(false)
+const shownVersions = computed(() =>
+  showAll.value || versions.length <= 5 ? versions : versions.slice(0, 4)
+)
 const today = ref(props.today)
 const version = ref(latestReleased(props.today))
 
@@ -211,7 +253,7 @@ const current = computed(
   () => versions.find((item) => item.id === version.value)!
 )
 const previous = computed(
-  () => versions[versions.indexOf(current.value) - 1]?.id
+  () => versions[versions.indexOf(current.value) + 1]?.id
 )
 const hasFacebook = computed(() => current.value.facebook === true)
 const gridClass = computed(() =>
@@ -250,7 +292,6 @@ const removed = computed(() => {
       (field) =>
         inVersion(field, before) && !inVersion(field, version.value)
     )
-    .map((field) => field.name)
 })
 
 const visibleCodes = computed(() =>
@@ -280,5 +321,9 @@ onMounted(() => {
     asked && versions.some((item) => item.id === asked)
       ? asked
       : latestReleased(today.value)
+  // 網址指定的版本被收起來時，直接展開
+  if (!shownVersions.value.some((item) => item.id === version.value)) {
+    showAll.value = true
+  }
 })
 </script>

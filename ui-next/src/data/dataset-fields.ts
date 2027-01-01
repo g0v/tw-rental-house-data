@@ -13,6 +13,8 @@ export interface DatasetField {
   experimental?: boolean
   deprecatedIn?: string
   removedIn?: string
+  /** 為什麼停用／移除 */
+  gone?: string
   /** 臉書租屋社團的列怎麼填；沒寫＝一律是 - */
   fb?: string
   /** 591 的列特別要說的 */
