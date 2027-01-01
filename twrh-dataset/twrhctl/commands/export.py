@@ -203,7 +203,8 @@ class Command(BaseCommand):
           else:
               # to_date 已是窗尾＋1 天（排他），帳的 as-of 是窗尾那天
               tool = RawExport(source=source, schema=schema,
-                               ledger=lambda: self.price_ledger(schema, to_date - timedelta(days=1), upload))
+                               ledger=lambda: self.price_ledger(schema, to_date - timedelta(days=1), upload),
+                               relist=lambda: self.relist_links(schema, to_date - timedelta(days=1)))
 
           tool.print(
               from_date,
@@ -246,6 +247,26 @@ class Command(BaseCommand):
                                    upload_bucket=bucket if upload else None)
         except Exception as err:  # noqa: BLE001
             print('!!! 價格帳建不起來，「首見月租金」「價格變動次數」本次不出值：{!r}'.format(err))
+            return None
+
+    def relist_links(self, schema, as_of):
+        '''1.1 的「疑似重刊自」「重刊次數」（rental/relist.py）：讀窗尾那天的總表算。
+        總表拿不到或算不出來不擋出貨：兩欄整欄 '-'（實驗中欄位），印 !!! 留給事後補。'''
+        if schema != '1.1':
+            return None
+        from rental import artifacts, relist
+        as_of = as_of.date() if hasattr(as_of, 'date') else as_of
+        try:
+            table = artifacts.latest_file('591', as_of.isoformat(), environ.get('TWRH_RAW_BUCKET'))
+            if table is None:
+                raise FileNotFoundError('沒有 {} 的總表'.format(as_of))
+            links = relist.build(table)
+            print('---- 重刊：{} 戶有前一則（總表 {}）----'.format(len(links), as_of))
+            self.relist_ok = True
+            return links
+        except Exception as err:  # noqa: BLE001
+            print('!!! 重刊算不出來，「疑似重刊自」「重刊次數」本次不出值：{!r}'.format(err))
+            self.relist_ok = False
             return None
 
     @staticmethod
@@ -311,6 +332,8 @@ class Command(BaseCommand):
                                                 'packs': [fb_info['dates'][0], fb_info['dates'][-1]]}}
         elif schema == '1.1':
             known_issues = ['本期沒有臉書租屋社團的列']
+        if schema == '1.1' and getattr(self, 'relist_ok', None) is False:
+            known_issues.append('本期「疑似重刊自」「重刊次數」沒有值（出貨時算不出來）')
         meta = schema10.build_meta(kind, period, timezone.localtime(), tool.vendor_stats,
                                    tool.headers, parser_versions=parser_versions,
                                    known_issues=known_issues, version=schema, vendor_extra=vendor_extra)
@@ -355,7 +378,8 @@ class Command(BaseCommand):
         print('#### Export everything in {} (schema {}) ####'.format(prefix, schema))
         # uniq = UniqExport()
         raw = RawExport(source=source, schema=schema,
-                        ledger=lambda: self.price_ledger(schema, last_day, upload))
+                        ledger=lambda: self.price_ledger(schema, last_day, upload),
+                        relist=lambda: self.relist_links(schema, last_day))
 
         # export tf raw + json
         raw.print(

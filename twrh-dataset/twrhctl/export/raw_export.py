@@ -124,13 +124,14 @@ class RawExport(Export):
         'first_seen_at', 'last_seen_at', 'last_detail_at',
     ]
 
-    def __init__(self, source='snapshot', schema='0.3', ledger=None):
+    def __init__(self, source='snapshot', schema='0.3', ledger=None, relist=None):
         super().__init__()
         self.source = source
         # schema '1.0'（docs/schema-1.0-draft.md §3）：0.3 欄位表原樣在前、新欄位接在後面、
         # deprecated 的 14 欄值恆 '-'。'1.1'＝1.0 拿掉那 14 欄、再加三欄。'0.3'＝完全照舊（2026 年度包用）
         self.schema = schema
         self.ledger = ledger
+        self.relist = relist
         self.window = None
         self.extra_columns = []
         if schema in ('1.0', '1.1'):
@@ -169,7 +170,7 @@ class RawExport(Export):
             from_date, to_date, vendor='591',
             vendor_id=vendor.id if vendor else None,
             columns=self.snapshot_columns + self.extra_columns, schema=self.schema,
-            ledger=self.ledger)
+            ledger=self.ledger, relist=self.relist)
         self.window = window
         if self.schema in ('1.0', '1.1'):
             print('---- schema 1.0：{} 戶的推導欄由 vendor_extra 補算（上線前的 detail）----'.format(
