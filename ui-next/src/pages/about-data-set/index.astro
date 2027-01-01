@@ -7,7 +7,12 @@ import { formatDate } from '../../lib/blog'
 const versions = (await getCollection('aboutDataSet')).sort((a, b) =>
   b.id.localeCompare(a.id)
 )
-const latest = versions[0]!
+// 「目前最新版本」只算已發行的：說明頁可以比第一份資料早上線（以台北日期比）
+const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+const latest =
+  versions.find(
+    (entry) => entry.data.released.toISOString().slice(0, 10) <= today
+  ) ?? versions[0]!
 ---
 
 <Base title="關於資料集">
@@ -24,6 +29,15 @@ const latest = versions[0]!
         class="font-mono text-tile-deep underline"
         href={`/about-data-set/${latest.id}`}>{latest.id}</a
       >。
+    </p>
+    <p class="mt-3 leading-relaxed">
+      想查某個欄位的意思，請看<a
+        class="text-tile-deep underline"
+        href="/about-data-set/fields">欄位總表</a
+      >：所有欄位的說明都在同一頁，可以切換版本。下面各版的說明頁寫的是那一版改了什麼、有哪些已知的問題。
+    </p>
+    <p class="mt-3 leading-relaxed">
+      1.1 起版本號的規則：新增欄位或編碼值進次版號（1.1、1.2）；移除欄位、改變既有欄位的意義進主版號（2.0），並至少提前一個版本標為停用。
     </p>
     <div class="mt-8 border-t-2 border-ink">
       {

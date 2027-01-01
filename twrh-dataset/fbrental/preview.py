@@ -67,7 +67,8 @@ def group_key(raw, post, unit, unit_key, city, district):
 
     貼文寫了房號、也寫了路名：同一個刊登者、同一個行政區、同一條路上的同一個房號＝同一間，
     文字改了（調價、換說法）也認得出來。缺房號或路名：退回「同一段文字裡的同一個單位」，
-    只認得出原文照貼的重複。不同刊登帳號貼同一間房不併（分不出是同一個業者還是轉貼）。'''
+    只認得出原文照貼的重複（這條不看帳號）。有房號與路名時，不同刊登帳號貼的不併
+    （分不出是同一個業者還是轉貼）。'''
     road = normalize_road(post.get('road_name'))
     if road and unit_ids.normalize_label(unit.get('unit_label')):
         return short_hash('fb', 'unit', raw['author_id'], unit_key, city, district, road)
