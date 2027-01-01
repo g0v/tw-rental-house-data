@@ -21,6 +21,18 @@ export interface QualityIssue {
 
 export const qualityIssues: QualityIssue[] = [
   {
+    id: 'dedup-same-lister-rent-2027',
+    title: '消除重複資料重出：同一刊登者同時刊出不同租金的刊登分開',
+    period: '2026-12、2026 年第四季',
+    scope:
+      '1.0 的消除重複資料不看月租金，同一棟同樓層同坪數的不同房間（同一位刊登者同時刊出、只有租金不同）會被併成一間。2027 年 1 月初加入一條排除規則後重出：12 月有 1,115 間被拆開（140,043 列變 141,528 列），第四季 2,686 間（257,510 列變 261,718 列），其餘各列不變。原始資料沒有變動。',
+    status: '已重出；重出前下載消除重複資料的使用者請重新下載',
+    link: {
+      href: '/about-data-set/1.0#這套規則的取捨',
+      label: '規則與取捨'
+    }
+  },
+  {
     id: 'schema-1.0-transition-2026',
     title: '資料集 1.0 換版',
     period: '2026-10 ~ 2026-12',
