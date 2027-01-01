@@ -119,7 +119,14 @@ export const codeTables: CodeTable[] = [
       }
     ]
   },
-  { name: '押金類型', unknown: true, codes: list(['月', '定額', '面議', '其他']) },
+  {
+    name: '押金類型',
+    unknown: true,
+    codes: [
+      ...list(['月', '定額', '面議', '其他']),
+      { code: 4, label: '免押金', since: '1.1', note: '刊登寫明不收押金；1.0 以前歸在「其他」' }
+    ]
+  },
   { name: '性別限制', unknown: true, codes: list(['不限', '限女', '限男', '其他']) },
   {
     name: '電費計價方式',

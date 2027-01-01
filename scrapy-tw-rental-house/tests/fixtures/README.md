@@ -24,6 +24,9 @@ today, past templates live in git history and released packages.
 | `20260820-detail-room-plain-balcony.html` | 雅房 / 陽台沒有標數量 / 可申請租金補貼 |
 | `20260820-detail-parking.html` | 車位，沒有房屋詳情與租住設備區塊 |
 | `20260820-detail-not-found.html` | 591 對已下架房源回的 404 頁 |
+| `20261231-detail-suite-agent.html` | 獨立套房 / 代理人，沒有經紀業 / 相簿只列 9 張裡的前 5 張 |
+| `20261231-detail-whole-building.html` | 整層住家 / 樓層 `整棟/3F` / 透天厝 / 仲介 + 經紀業 |
+| `20261231-detail-floor-range.html` | 整層住家 / 樓層 `1F~3F/3F` / 透天厝 / 有「社會住宅」標籤、租金仍是單一數字 |
 | `20260827-list-beyond-last-page.html` | 591 的空結果列表頁（`.empty`）——爬取途中頁數縮減後，越界尾頁拿到的回應（HTTP 200） |
 | `20260904-deal-list.html` | 「已成交」列表頁（`list?shType=clinch`，#229）的合成縮影：payload `dealDataList` 三筆，混用變數與字面值、字串內含逗號與 `]`、相對成交日 今日／昨日／N天前 |
 | `20260904-deal-list-empty.html` | 同上但 `dealDataList:[]`——翻到底的空頁 |
@@ -52,6 +55,14 @@ git. The two `deal-list` fixtures were not pruned from a real page but written
 by hand in the payload's shape (see the parser docstring for what 591 serves);
 their titles and ids are synthetic.
 
+The three `20261231` pages come out of a raw day pack instead of a fresh
+fetch, and the scrub goes a bit further on them: the rent, the area, the age of
+the building and the photo URLs are synthetic too, and text no selector reads
+is dropped - except for the 特色 tags, of which the parser reads the first
+only. They show what 591 changed between the two dates: the album strip and
+`.publish-info` are in, the phone sits under `.button-group`, the deposit reads
+`二個月租金`, and 基礎資料 says `可使用坪數` where it said `可使用面積`.
+
 Two things are worth knowing about the files:
 
 - **They are one long line.** Pretty printing would insert whitespace text
@@ -73,11 +84,12 @@ Two things are worth knowing about the files:
 
 ## Gaps
 
-Branches no fixture covers yet, because no listing showed them on 2026-08-20:
+Branches no fixture covers yet:
 
-- 代理人 contact, next to 屋主 and 仲介
-- `整棟` and `1F~3F` floor strings
-- a price range, which is what 社會住宅 gets (`min_monthly_price`)
+- a price range, which is what 社會住宅 used to get (`min_monthly_price`).
+  None of the 12,855 detail pages crawled on 2026-12-31 shows one, and neither
+  does any house of the 2027-01-01 snapshot; a house tagged 社會住宅 shows a
+  single price now (`20261231-detail-floor-range.html`)
 - an obfuscated price / floor / area (`<wc-obfuscate-c-*>` plus an image),
   which 591 stopped serving before 2026-08 — today's parser treats those
   markers as the pre-2026 template and refuses the page with

@@ -80,6 +80,8 @@ class Deal591Spider(Rental591Spider):
         return util.DealRequestMeta(*seed)
 
     def start_deal_from_persist_queue(self):
+        if self.append:
+            self.persist_queue.use_append_keys()
         for city in self.target_cities:
             # 同日重跑續走 queue、不重生種子；deals 不一定有 TS 產出，
             # 以 queue 本身判斷（--append 強制重生）

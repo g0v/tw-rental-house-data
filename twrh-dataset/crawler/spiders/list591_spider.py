@@ -78,6 +78,8 @@ class List591Spider(Rental591Spider):
         # In append mode, always regenerate seeds.
         # In normal mode, generate per city — has_record() must be scoped to the
         # city, or a same-day run for city B is silently skipped after city A.
+        if self.append:
+            self.persist_queue.use_append_keys()
         for city in ([] if self.retry_only else self.target_cities):
             # 前緣掃描永遠重生種子（同日多輪是它的本意）
             if not self.append and not self.frontier_pages and self.ran_today(city):

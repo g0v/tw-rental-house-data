@@ -152,17 +152,26 @@ class DetailMixin(RequestGenerator):
 
         # deposit_type, n_month_deposit
         if 'deposit' in detail_dict:
-            deposit = detail_dict['deposit']
+            # 591 現在的寫法帶前後綴：「押金二個月租金」「押金20,000元」「押金面議」；舊寫法沒有
+            deposit = detail_dict['deposit'].strip()
+            if deposit.startswith('押金'):
+                deposit = deposit[len('押金'):]
+            if deposit.endswith('元'):
+                deposit = deposit[:-1]
             month_deposit = deposit.split('個月')
             if len(month_deposit) == 2:
                 ret['deposit_type'] = enums.DepositType.月
-                ret['n_month_deposit'] = from_zh_number(month_deposit[0].replace('押金', ''))
+                ret['n_month_deposit'] = from_zh_number(month_deposit[0])
                 ret['deposit'] = ret['n_month_deposit'] * price
             elif deposit.replace(',', '').isdigit():
                 ret['deposit'] = clean_number(deposit)
                 n_month = ret['deposit'] / price
                 ret['deposit_type'] = enums.DepositType.定額
                 ret['n_month_deposit'] = n_month
+            elif detail_dict['deposit'].strip() == '免押金':
+                ret['deposit_type'] = enums.DepositType.免押金
+                ret['n_month_deposit'] = 0
+                ret['deposit'] = 0
             elif deposit == '面議':
                 ret['deposit_type'] = enums.DepositType.面議
                 ret['n_month_deposit'] = None
