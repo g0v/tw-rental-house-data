@@ -355,6 +355,7 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual((row['格局編碼（陽台/衛浴/房/廳）'], row['整層格局'], row['物件網址']),
                          ('_00000100', '_00020301', '-'))
         self.assertEqual(self.preview.layout_code(None, None, None, None), '-')
+        self.assertEqual(self.preview.layout_code(None, 1.5, 3, 1), '_00010301')   # 小數無條件捨去
 
     def test_screened_group_and_non_rental_are_left_out(self):
         _, stats = self.rows(raws={'p1': dict(self.raw, poster_expectation='screened')})

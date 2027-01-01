@@ -38,7 +38,8 @@ def _num(value):
 
 
 def layout_code(balcony, bathroom, bedroom, living_room):
-    '''1.0「格局編碼」的寫法：_ ＋ 陽台／衛浴／房／廳各兩碼。貼文沒寫的項目記 00；全都沒寫回 '-'。'''
+    '''1.0「格局編碼」的寫法：_ ＋ 陽台／衛浴／房／廳各兩碼。貼文沒寫的項目記 00；全都沒寫回 '-'。
+    小數（臉書常見的 1.5 衛）無條件捨去：編碼每項只有兩位整數，半套不算一套。'''
     parts = (balcony, bathroom, bedroom, living_room)
     if all(p is None for p in parts):
         return EMPTY
