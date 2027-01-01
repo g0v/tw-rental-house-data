@@ -1,0 +1,37 @@
+---
+import Base from '../../layouts/Base.astro'
+import FieldCatalog from '../../components/FieldCatalog.vue'
+
+// 預設顯示已發行的最新版；瀏覽器端會再用當天日期與網址的 ?v= 校正
+const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+---
+
+<Base title="欄位總表">
+  <main class="mx-auto w-full max-w-5xl px-4 pb-16">
+    <h1 class="mt-8 font-serif text-4xl font-black tracking-wide">欄位總表</h1>
+    <p class="mt-4 max-w-3xl leading-relaxed">
+      資料集所有欄位的說明都在這一頁。先選你手上那份資料的版本，就只會看到那一版有的欄位；每份資料屬於哪個版本，寫在<a
+        class="text-tile-deep underline"
+        href="/download#archive">下載頁檔案庫</a
+      >的「資料集版本」欄，1.0 起也寫在壓縮檔裡的 <code>_meta.json</code>。各版改了什麼、已知的問題，見<a
+        class="text-tile-deep underline"
+        href="/about-data-set">版本沿革</a
+      >。
+    </p>
+    <ul class="mt-4 max-w-3xl list-disc pl-6 text-sm leading-relaxed">
+      <li>
+        欄位名稱以「？」結尾的是二選一的欄位：<code>T</code> 為是／有、<code
+          >F</code
+        > 為否／無
+      </li>
+      <li>缺少資料時標示為 <code>-</code></li>
+      <li>
+        欄位在檔案裡的先後以檔頭為準，請用欄位名稱讀取，不要用第幾欄
+      </li>
+      <li>0.2 以前的版本請看各版說明頁</li>
+    </ul>
+    <div class="mt-8">
+      <FieldCatalog client:load today={today} />
+    </div>
+  </main>
+</Base>
