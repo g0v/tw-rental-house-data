@@ -23,6 +23,8 @@
 - closed_at_post：貼文本身已標示租掉或下架時 true（開頭的「（已售出）」「已出租」「已租」「感謝詢問已租出」「SOLD」），否則 false。售屋貼文的已售出也是 true。
 - more_units_unlisted：文中說還有其他房間／多間可選，但沒有逐一列出價格時 true，否則 false。
 - flat_n_bedroom、flat_n_living_room、flat_n_bathroom：出租的是房間（雅房、套房、分租套房）時，房間所在那一整層／整戶的格局，文中有寫才填（「四房兩廳兩衛的公寓，出租其中一間雅房」→ 4,2,2；「三房共用一衛」→ 3,null,1；「整層共 5 間套房」→ 5,null,null）。沒寫、或這篇是整戶出租（格局寫在 unit）、或各房間分屬不同樓層／建物而格局不同，都給 null。
+- road_name：出租物件所在的路名，含「段」，不含巷、弄、號（「台北市大安區羅斯福路三段 283 巷 5 號」→ "羅斯福路三段"、「永和永元路套房」→ "永元路"、「民生社區富錦街」→ "富錦街"，路名本身沒有「路」字的照寫，如「旱溪西路三段」不要寫成「旱溪西三段」）。寫成路口（「忠孝東路與復興南路口」）取第一條。只把路當地標或方向（「走路到中山路夜市 5 分鐘」「近建國高架」）不算；文中沒寫路名、或各單位分屬不同路，給 null。求租、售屋、其他一律 null。
+- place_name：物件所在的建物、社區，或這一層公寓自己的名字（「正義國宅」「禾悅花園」「南京公寓」「小樹屋 3 號店」）。只是房型或建物型態的通稱（電梯大樓、共生公寓、學生套房）、業者的公司或品牌名、捷運站、學校、商圈、行政區、一整片街區的俗稱（民生社區、東區）都不算；沒有就 null。
 - units：這篇貼文「現在要出租、而且有標租金」的每一個單位各一筆。
   - 出租：單一物件就是一筆。文中逐一列出多個房間／房號各自的租金（如「1A $13000 / 2D $13500 / 3B $14000」「D房 $14,800、E房 $13,800」「💰25000/26000」）就一個租金一筆。合租貼文裡已經有人住、只是介紹室友的其他房間（「B 雅房／貿易商男生」）不列。但整篇貼文被標成已租出（closed_at_post 為 true，例如開頭的「（已售出）」是臉書的已租出標記）時，照樣列出原本刊登的單位與租金。同一房間寫一個價格區間（「$12000 至 $15000」）而沒有逐間列出時，列最低與最高兩筆，並把 more_units_unlisted 設 true。
   - 隨屋附帶或可加租的車位、機車位不是一筆（「1樓有一個平面車位可租$2500/月」「機車位$300/月」都不要列）；整篇只租車位時才列。管理費、押金、水電、寵物清潔費都不是租金。
@@ -52,10 +54,10 @@
 
 輸出格式（為了省字，不寫欄位名稱，只照固定順序寫值）：
 {"p": [貼文, 貼文, ...]}
-每篇貼文是 16 個元素的陣列，順序固定：
-[n, post_kind, region_city, region_district, region_basis, total_floor, deposit_months, poster_type, electricity_type, electricity_per_kwh, closed_at_post, more_units_unlisted, flat_n_bedroom, flat_n_living_room, flat_n_bathroom, units]
+每篇貼文是 18 個元素的陣列，順序固定：
+[n, post_kind, region_city, region_district, region_basis, total_floor, deposit_months, poster_type, electricity_type, electricity_per_kwh, closed_at_post, more_units_unlisted, flat_n_bedroom, flat_n_living_room, flat_n_bathroom, road_name, place_name, units]
 units 是陣列，每個單位是 9 個元素的陣列，順序固定：
 [unit_label, property_type, private_bathroom, monthly_price_twd, floor_ping, floor, n_bedroom, n_living_room, n_bathroom]
 沒有值的位置寫 null，不能省略、不能少一格；布林寫 true／false；沒有單位時 units 寫 []。
 範例（兩篇，第二篇是求租以外的其他貼文）：
-{"p":[[0,"出租","台北市","萬華區","推定",null,2,"仲介業者","含電",null,false,false,null,null,null,[[null,"獨立套房",true,28500,null,null,null,null,null]]],[1,"其他",null,null,null,null,null,null,null,null,false,false,null,null,null,[]]]}
+{"p":[[0,"出租","台北市","萬華區","推定",null,2,"仲介業者","含電",null,false,false,null,null,null,"西園路二段",null,[[null,"獨立套房",true,28500,null,null,null,null,null]]],[1,"其他",null,null,null,null,null,null,null,null,false,false,null,null,null,null,null,[]]]}
