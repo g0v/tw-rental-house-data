@@ -22,7 +22,8 @@
           }
         }
       ],
-      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -45,7 +46,8 @@
           }
         }
       ],
-      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)",
+      "quality_issue": "deposit-type-2026"
     }
   ],
   "quarterly": [
@@ -70,7 +72,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -93,7 +96,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     }
   ],
   "monthly": [
@@ -262,7 +266,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -285,7 +290,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -308,7 +314,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -331,7 +338,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -354,7 +362,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -377,7 +386,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -400,7 +410,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
@@ -423,7 +434,8 @@
           }
         }
       ],
-      "comment": ""
+      "comment": "",
+      "quality_issue": "deposit-type-2026"
     },
     {
       "schema_ver": "1.0.0",
