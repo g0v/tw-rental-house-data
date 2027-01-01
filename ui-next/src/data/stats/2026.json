@@ -1,7 +1,101 @@
 {
   "year": 2026,
-  "annual": [],
-  "quarterly": [],
+  "annual": [
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "0.3",
+      "time": "1",
+      "type": "原始資料",
+      "total_count": 948169,
+      "sources": [
+        {
+          "name": "591",
+          "count": 948169
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 374604785,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+    },
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "0.3",
+      "time": "1",
+      "type": "消除重複住宅",
+      "total_count": 706092,
+      "sources": [
+        {
+          "name": "591",
+          "count": 706092
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 288295720,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": "只涵蓋 3、4、8–12 月共七個月，詳情請見[部落格說明](/blog/post/2026-annual-data/)"
+    }
+  ],
+  "quarterly": [
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "1.0",
+      "time": "4",
+      "type": "原始資料",
+      "total_count": 482712,
+      "sources": [
+        {
+          "name": "591",
+          "count": 482712
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 278718135,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": ""
+    },
+    {
+      "schema_ver": "1.0.0",
+      "data_ver": "1.0",
+      "time": "4",
+      "type": "消除重複住宅",
+      "total_count": 257510,
+      "sources": [
+        {
+          "name": "591",
+          "count": 257510
+        }
+      ],
+      "files": [
+        {
+          "format": "csv",
+          "size_byte": 152430942,
+          "download_url": {
+            "isS3": true
+          }
+        }
+      ],
+      "comment": ""
+    }
+  ],
   "monthly": [
     {
       "schema_ver": "1.0.0",
