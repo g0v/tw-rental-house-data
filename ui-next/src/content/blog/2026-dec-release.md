@@ -2,10 +2,11 @@
 title: 十二月釋出說明：1.0 版上線、第四季與年度資料、臉書社團預覽
 author: ddio
 created: 2027-01-01
-cover: ./imgs/twrh-table-types.png
+cover: ./imgs/2026-dec-release.png
 tags:
   - 定期紀錄
   - 資料品質
+  - AI 生成
 ---
 
 這個專案平常每個月釋出一份 591 租屋網的物件資料，每季、每年再各合併一份。2026 年底有三件事碰在一起，所以這一批和以往不同：
