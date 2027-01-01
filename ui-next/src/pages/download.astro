@@ -9,6 +9,8 @@ import { S3_BASE } from '../lib/download'
 const latestAnnual = latestRelease('annual')
 const latestMonthly = latestRelease('monthly')
 const latestYear = allYearStats[0]!.year
+// 引用範例帶最新一期月資料的版本，不寫死
+const latestVersion = latestMonthly?.rows[0]?.data_ver ?? ''
 ---
 
 <Base
@@ -72,8 +74,8 @@ const latestYear = allYearStats[0]!.year
         <p>
           <strong>該下載哪一份？</strong>
           「原始資料」保留每一則刊登紀錄，適合想自己定義過濾條件的研究；「消除重複住宅」已合併重複刊登的物件並套用保守的住宅過濾，適合直接分析租屋市場。
-          CSV 可直接用試算表或 pandas 開啟，JSON 保留巢狀結構、適合程式處理——不確定就選
-          CSV 的消除重複版。
+          不確定就選消除重複版。檔案是 CSV，可直接用試算表或 pandas 開啟；2023
+          年以前的資料另有 JSON 格式。
         </p>
       </aside>
       <aside
@@ -120,8 +122,7 @@ const latestYear = allYearStats[0]!.year
       <blockquote
         class="mt-4 border-l-4 border-rule bg-terrazzo px-4 py-3 font-mono text-sm leading-relaxed"
       >
-        開放台灣民間租屋資料（{latestYear} 年 N 月，資料版本
-        1.0）［資料集］。取自 https://rentalhouse.g0v.ddio.io/download（擷取日期：YYYY-MM-DD）
+        開放台灣民間租屋資料（{latestYear} 年 N 月，資料版本 {latestVersion}）［資料集］。取自 https://rentalhouse.g0v.ddio.io/download（擷取日期：YYYY-MM-DD）
       </blockquote>
       <p class="mt-4 text-sm leading-relaxed text-ink-soft">
         「資料版本」請照抄下方檔案庫中該筆資料的「資料集版本」欄位；若引用的是消除重複住宅資料，請一併註明。
@@ -140,7 +141,7 @@ const latestYear = allYearStats[0]!.year
           >{S3_BASE}&lcub;年份&rcub;/[&lcub;年份&rcub;&lcub;期間&rcub;][&lcub;CSV|JSON&rcub;][&lcub;Raw|Deduplicated&rcub;]
           TW-Rental-Data.zip</code
         >，期間為空（年度）、Q1–Q4（季）或
-        01–12（月）；每年的「本表格資料下載 [JSON]」有該年所有檔案的機器可讀清單。
+        01–12（月）；JSON 只有 2023 年以前的資料有。每年的「本表格資料下載 [JSON]」有該年所有檔案的機器可讀清單。
       </p>
       <div class="mt-6 border-t border-rule">
         {
