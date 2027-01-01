@@ -139,7 +139,7 @@ class RelistTests(unittest.TestCase):
             self.house('5', 13, 14, 'axy'),       # 只共用一張：不算
             self.house('6', 13, 14, 'abc', key='other'),   # 別的群組
         ])
-        self.assertEqual(links, {'2': ('1', 1), '3': ('1', 1), '4': ('2', 2)})
+        self.assertEqual(links, {'2': ('1', 1, 2), '3': ('1', 1, 3), '4': ('2', 2, 2)})
 
     def test_needs_half_of_the_smaller_album(self):
         from rental import relist
@@ -368,16 +368,16 @@ class ExportTests(unittest.TestCase):
 class Schema11Tests(ExportTests):
     '''1.1：停用的 14 欄移除、加三欄、臉書租屋社團的列接在同一份 CSV。'''
 
-    def test_1_1_drops_deprecated_columns_and_appends_five(self):
+    def test_1_1_drops_deprecated_columns_and_appends_six(self):
         _t10, head10, rows10 = self.export('1.0')
         tool, head11, rows11 = self.export('1.1')
         kept = [name for name in head10 if tool.headers and name in head11]
         self.assertEqual(len(head10) - len(kept), 14)
-        self.assertEqual(head11, kept + ['貼文內編號', '整層格局', '路名', '疑似重刊自', '重刊次數'])
+        self.assertEqual(head11, kept + ['貼文內編號', '整層格局', '路名', '疑似重刊自', '重刊次數', '重刊間隔天數'])
         for old, new in zip(rows10, rows11):
             self.assertEqual([new[name] for name in kept], [old[name] for name in kept])
             self.assertEqual((new['貼文內編號'], new['整層格局'], new['路名']), ('1', '-', '-'))
-            self.assertEqual((new['疑似重刊自'], new['重刊次數']), ('-', '-'))   # 沒給重刊結果：不出值
+            self.assertEqual((new['疑似重刊自'], new['重刊次數'], new['重刊間隔天數']), ('-', '-', '-'))   # 沒給重刊結果：不出值
         from twrhctl.export import schema11
         for address, road in (('松山區-八德路３段', '八德路三段'), ('板橋區-文化路249巷', '文化路'),
                               ('三重區-中正北路428巷7弄', '中正北路'), ('前鎮區-凱旋四路512號', '凱旋四路'),
@@ -390,13 +390,13 @@ class Schema11Tests(ExportTests):
         self.assertEqual(meta['fields']['路名'], {'status': 'experimental'})
 
     def test_1_1_relist_columns(self):
-        tool = RawExport(schema='1.1', relist=lambda: {'300': ('100', 2)})
+        tool = RawExport(schema='1.1', relist=lambda: {'300': ('100', 2, 4)})
         out = os.path.join(self.base, 'out-relist')
         tool.print(ts(1, 0), ts(3, 0), print_enum=False, outfile=out)
         with open(out + '.csv', encoding='utf-8', newline='') as fh:
             rows = {r['物件編號']: r for r in csv.DictReader(fh)}
-        self.assertEqual((rows['300']['疑似重刊自'], rows['300']['重刊次數']), ('100', '2'))
-        self.assertEqual((rows['100']['疑似重刊自'], rows['100']['重刊次數']), ('-', '0'))
+        self.assertEqual((rows['300']['疑似重刊自'], rows['300']['重刊次數'], rows['300']['重刊間隔天數']), ('100', '2', '4'))
+        self.assertEqual((rows['100']['疑似重刊自'], rows['100']['重刊次數'], rows['100']['重刊間隔天數']), ('-', '0', '-'))
 
     def fb_dirs(self, extracted=True):
         import hashlib
@@ -464,7 +464,7 @@ class Schema11Tests(ExportTests):
         meta, stats, _rows = self.run_command(None)
         self.assertEqual(stats, {'_total': 3, '591 租屋網': 3})
         self.assertEqual(meta['known_issues'], ['本期沒有臉書租屋社團的列',
-                                                '本期「疑似重刊自」「重刊次數」沒有值（出貨時算不出來）'])   # 測試環境沒有總表
+                                                '本期「疑似重刊自」「重刊次數」「重刊間隔天數」沒有值（出貨時算不出來）'])   # 測試環境沒有總表
 
     def test_facebook_failure_ships_nothing_and_exits_with_its_own_code(self):
         from twrhctl.base import CommandError

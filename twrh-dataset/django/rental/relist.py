@@ -10,7 +10,8 @@
    （客廳、走廊）或與房子無關的圖；只有同刊登者、照片完全不同的常是同棟同層同坪的另一間。
 4. 這個群組裡沒有「照片相同的兩則同時在架超過 CONCURRENT_DAYS 天」：那是一組照片掛好幾間，
    照片認不出是哪一間，整群不判（2026 第四季約 13% 的候選落在這種群組）。
-符合的 A 有好幾個時取最後出現最晚的那個。重刊次數＝沿著「前一則」往回數的則數。
+符合的 A 有好幾個時取最後出現最晚的那個。重刊次數＝沿著「前一則」往回數的則數；
+間隔天數＝B 第一次出現的日期減 A 最後一次出現的日期（每天抓一次，下架後立刻重貼是 1）。
 總表每戶只留前幾張照片，比對的就是這幾張。
 
 這是分析層的計算：只讀一份總表（latest/<vendor>/daily/<date>.parquet），匯出時才算，不進每日流程、
@@ -68,7 +69,7 @@ def has_concurrent(group):
 
 
 def link(houses):
-    '''houses：houses_of 的輸出。回 {編號: (前一則的編號, 重刊次數)}，只含有前一則的戶。'''
+    '''houses：houses_of 的輸出。回 {編號: (前一則的編號, 重刊次數, 間隔天數)}，只含有前一則的戶。'''
     by_key = defaultdict(list)
     for house in houses:
         by_key[house[1]].append(house)
@@ -86,7 +87,8 @@ def link(houses):
                     if best is None or other[4] > best[4]:
                         best = other
             if best is not None:
-                out[house_id] = (best[0], out.get(best[0], (None, 0))[1] + 1)
+                out[house_id] = (best[0], out.get(best[0], (None, 0))[1] + 1,
+                                 (first.date() - best[4].date()).days)
     return out
 
 

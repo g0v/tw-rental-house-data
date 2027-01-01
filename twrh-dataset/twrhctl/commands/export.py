@@ -250,8 +250,8 @@ class Command(BaseCommand):
             return None
 
     def relist_links(self, schema, as_of):
-        '''1.1 的「疑似重刊自」「重刊次數」（rental/relist.py）：讀窗尾那天的總表算。
-        總表拿不到或算不出來不擋出貨：兩欄整欄 '-'（實驗中欄位），印 !!! 留給事後補。'''
+        '''1.1 的「疑似重刊自」「重刊次數」「重刊間隔天數」（rental/relist.py）：讀窗尾那天的總表算。
+        總表拿不到或算不出來不擋出貨：三欄整欄 '-'（實驗中欄位），印 !!! 留給事後補。'''
         if schema != '1.1':
             return None
         from rental import artifacts, relist
@@ -265,7 +265,7 @@ class Command(BaseCommand):
             self.relist_ok = True
             return links
         except Exception as err:  # noqa: BLE001
-            print('!!! 重刊算不出來，「疑似重刊自」「重刊次數」本次不出值：{!r}'.format(err))
+            print('!!! 重刊算不出來，「疑似重刊自」「重刊次數」「重刊間隔天數」本次不出值：{!r}'.format(err))
             self.relist_ok = False
             return None
 
@@ -333,7 +333,7 @@ class Command(BaseCommand):
         elif schema == '1.1':
             known_issues = ['本期沒有臉書租屋社團的列']
         if schema == '1.1' and getattr(self, 'relist_ok', None) is False:
-            known_issues.append('本期「疑似重刊自」「重刊次數」沒有值（出貨時算不出來）')
+            known_issues.append('本期「疑似重刊自」「重刊次數」「重刊間隔天數」沒有值（出貨時算不出來）')
         meta = schema10.build_meta(kind, period, timezone.localtime(), tool.vendor_stats,
                                    tool.headers, parser_versions=parser_versions,
                                    known_issues=known_issues, version=schema, vendor_extra=vendor_extra)

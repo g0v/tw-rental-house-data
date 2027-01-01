@@ -4,7 +4,7 @@
 - 1.0 標為停用的 14 欄移除（其餘欄位名稱、順序不變）。
 - 後面加三欄：貼文內編號（591 的列恆為 1）、整層格局（591 的列恆為 `-`）、路名（兩個平台都有：
   591 取自列表頁的地址、截到路街與段；臉書取自貼文）。
-- 再加兩欄：疑似重刊自（前一則刊登的物件編號）、重刊次數（rental/relist.py；臉書的列是 `-`，
+- 再加三欄：疑似重刊自（前一則刊登的物件編號）、重刊次數、重刊間隔天數（rental/relist.py；臉書的列是 `-`，
   591 的列在重刊算不出來的那一期也是 `-`）。
 - 臉書租屋社團的列接在 591 的列之後，同一份 CSV，以「租屋平台」區分；列由 fbrental/preview.py 產生。
 '''
@@ -34,6 +34,7 @@ def new_fields():
         Field('road_name', '路名', source='x_road_name'),
         Field('relist_of', '疑似重刊自', source='x_relist_of'),
         Field('n_relist', '重刊次數', source='x_n_relist'),
+        Field('relist_gap', '重刊間隔天數', source='x_relist_gap'),
     ]
 
 
@@ -60,13 +61,14 @@ def road_of(rough_address):
 
 def decorate_row(row, raw, relist=None):
     '''591 的列：一個刊登就是一個出租單位；路名取自列表頁的地址。
-    relist：rental.relist.build 的結果（{編號: (前一則, 重刊次數)}）；None＝這一期算不出來，兩欄不出值。'''
+    relist：rental.relist.build 的結果（{編號: (前一則, 重刊次數, 間隔天數)}）；None＝這一期算不出來，三欄不出值。'''
     row['x_unit_key'] = 1
     row['x_road_name'] = road_of(raw.get('rough_address'))
     if relist is not None:
-        previous, count = relist.get(raw['vendor_house_id'], (None, 0))
+        previous, count, gap = relist.get(raw['vendor_house_id'], (None, 0, None))
         row['x_relist_of'] = previous
         row['x_n_relist'] = count
+        row['x_relist_gap'] = gap
     return row
 
 
