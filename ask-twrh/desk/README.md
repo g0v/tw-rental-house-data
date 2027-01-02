@@ -18,6 +18,7 @@
 | `src/mcp.ts` | MCP 工具 |
 | `src/analyst.ts` | 和分析員（Anthropic Managed Agents）往來 |
 | `src/ledger.ts` | 帳本（D1）與權限判斷 |
+| `src/direct.ts` | 直接查詢：呼叫資料查詢、筆數與次數上限、紀錄 |
 | `src/report.ts` | 狀態判讀、報告的連結過濾（安全邊界，改動要跑測試） |
 | `src/mailer.ts`、`src/mailtext.ts` | 通知信：案件停下來（完成、等你回答⋯⋯）寄給提問人；帳號開通寄給本人 |
 | `src/terms.ts` | 合作約定全文與版本；改內容要改版本，所有人下次使用前重新同意 |
@@ -29,6 +30,15 @@
 每一輪是一場新的分析員對話，只帶一份分析員自己維護的「案件筆記」過去（定稿另外帶前幾輪的查詢紀錄），
 所以 context 不隨案件變長、停下來等人也不用重付整段 context。例外：分析員反問時，回答送回同一場對話。
 通知信只在定稿那一輪停下來時寄。
+
+## 直接查詢
+
+`data_guide`／`data_tables`／`data_query`：合作夥伴的 AI 自己組 SQL，不經過分析員、不花模型的錢（`src/direct.ts`）。
+
+- **個資不能從這條路出去**：寫死走資料查詢的 `/review` 入口——沒有標題、說明、貼文原文、姓名、電話，也沒有 `*_full` 表。
+- 每次最多 `SQL_MAX_ROWS` 列、每人每分鐘 `SQL_PER_MINUTE` 次、每 24 小時 `SQL_PER_DAY` 次；每次查詢的 SQL 原文記在 `query_log`。
+- `data_guide` 的內容取自 `ask-twrh/analyst/guide.md` 的前三節（打包時包進來），不另外維護。
+- 只收單句 SELECT、唯讀、執行時間上限，由 `ask-twrh/dataquery/engine.py` 把關。
 
 ## 規則
 
@@ -59,7 +69,8 @@ npx wrangler dev
 2. `npx wrangler d1 execute ask-twrh --remote --file schema.sql`
 3. 密鑰各跑一次 `npx wrangler secret put <名稱>`：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、
    `ANTHROPIC_API_KEY`、`SESSION_SECRET`（隨機長字串，例如 `openssl rand -hex 32`）、
-   `BOT_GMAIL_ADDRESS`、`BOT_GMAIL_APP_PASSWORD`（寄通知信的機器人 Gmail；沒設就不寄，只印在 log）。
+   `BOT_GMAIL_ADDRESS`、`BOT_GMAIL_APP_PASSWORD`（寄通知信的機器人 Gmail；沒設就不寄，只印在 log）、
+   `DATA_URL`、`DATAQUERY_TOKEN`（資料查詢的網址與通行碼；沒設就不開放直接查詢）。
 4. `npx wrangler deploy`（網域 `ask-twrh.ddio.io` 由設定檔綁定）。
 
 ## 還沒做

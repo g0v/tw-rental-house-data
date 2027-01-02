@@ -53,3 +53,16 @@ create table if not exists rounds (
   finished_at text,
   primary key (case_id, n)
 );
+
+-- 直接查詢（不經過分析員）的紀錄：用來算每人每分鐘／每天的次數，也是事後查核的依據
+create table if not exists query_log (
+  id integer primary key autoincrement,
+  email text not null,
+  at text not null,
+  tool text not null,                -- tables | query
+  sql text,
+  n_rows integer,
+  ms integer,
+  ok integer not null
+);
+create index if not exists query_log_email_at on query_log (email, at);
