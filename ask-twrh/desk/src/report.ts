@@ -1,0 +1,72 @@
+/** 報告與狀態的純函數：狀態標記判讀、外部連結過濾。安全邊界的一部分，改動要跑測試。 */
+
+export type CaseStatus =
+  | "running" | "waiting" | "done" | "cannot" | "out_of_scope" | "aborted"
+  | "over_budget" | "cancelled" | "error";
+
+export const STATUS_LABEL: Record<CaseStatus, string> = {
+  running: "分析中", waiting: "等你回答", done: "完成", cannot: "做不出來", out_of_scope: "範圍外",
+  aborted: "已中止", over_budget: "超過上限", cancelled: "已取消", error: "出錯",
+};
+
+const MARKERS: [string, CaseStatus][] = [
+  ["【等你回答】", "waiting"], ["【完成】", "done"], ["【做不出來】", "cannot"],
+  ["【範圍外】", "out_of_scope"], ["【中止】", "aborted"],
+];
+
+/** 分析員停下來時，最後一則訊息第一行的標記 → 案件狀態。沒有標記當成等你回答（它停下來了，球在使用者手上）。 */
+export function statusFromMessage(text: string | null, stopReason: string | null): CaseStatus {
+  if (stopReason === "budget_reached") return "over_budget";
+  const head = (text ?? "").trimStart().slice(0, 40);
+  for (const [marker, status] of MARKERS) if (head.startsWith(marker)) return status;
+  return text ? "waiting" : "error";
+}
+
+export function firstLine(text: string | null, max = 160): string {
+  const line = (text ?? "").trim().split("\n")[0] ?? "";
+  return line.length > max ? line.slice(0, max) + "…" : line;
+}
+
+const ALLOWED_HOSTS = [/(^|\.)591\.com\.tw$/, /(^|\.)facebook\.com$/, /(^|\.)ddio\.io$/, /(^|\.)github\.com$/];
+
+function allowed(url: string, base: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    if (u.host === new URL(base).host) return true;
+    return ALLOWED_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+export const safeFileName = (name: string) => SAFE_NAME.test(name) && !name.includes("..");
+
+/**
+ * 報告的連結過濾（plan §七：就算分析員被資料裡的惡意文字騙了，也帶不出東西）。
+ * - 圖片：只留這個案件自己的產出檔（相對檔名 → /files/<案件>/<檔名>），其餘整個拿掉。
+ * - 連結：只留我們自己的網域與 591、臉書、GitHub；其餘留文字、拿掉網址。
+ * - 裸網址、<http…>、原始 HTML：不在允許名單的網址換成「（連結已移除）」，HTML 角括號跳脫。
+ */
+export function sanitizeReport(markdown: string, caseId: string, base: string, files: string[]): string {
+  const own = new Set(files);
+  let out = markdown.replace(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, (_m, alt: string, src: string) => {
+    const name = src.replace(/^\.\//, "");
+    if (safeFileName(name) && own.has(name)) return `![${alt}](${base}/files/${caseId}/${name})`;
+    return alt ? `（圖已移除：${alt}）` : "（圖已移除）";
+  });
+  out = out.replace(/(?<!!)\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, (_m, text: string, href: string) => {
+    const name = href.replace(/^\.\//, "");
+    if (safeFileName(name) && own.has(name)) return `[${text}](${base}/files/${caseId}/${name})`;
+    if (href.startsWith("#")) return `[${text}](${href})`;
+    return allowed(href, base) ? `[${text}](${href})` : text;
+  });
+  // 參照式連結的定義行
+  out = out.replace(/^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(\s+.*)?$/gm, (m, href: string) => (allowed(href, base) ? m : ""));
+  out = out.replace(/\bhttps?:\/\/[^\s)>\]"']+/g, (url) => {
+    const kept = `${base}/files/${caseId}/`;
+    return url.startsWith(kept) || allowed(url, base) ? url : "（連結已移除）";
+  });
+  return out.replace(/<(?=[a-zA-Z/!])/g, "&lt;");
+}

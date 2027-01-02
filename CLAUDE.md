@@ -17,7 +17,7 @@ Language: project docs and comments are primarily in Traditional Chinese (zh-TW)
 | `scrapy-twrh-example/` | Example spiders showing package usage (local path dep on the core package) | Python, Poetry |
 | `ui-next/` | Public website (rentalhouse.g0v.ddio.io) | Astro 7, Vue 3, Tailwind 4 |
 | `csv-aggregator/` | Merge/dedup monthly CSV ZIPs into quarterly/yearly | Bash, Clickhouse local |
-| `ask-twrh/` | 問問開租：給合作夥伴的分析工具（`docs/ask-twrh-plan.md`）；目前有 `dataquery/`＝唯讀查工作 bucket 的 MCP 端點（Lambda） | Python, DuckDB |
+| `ask-twrh/` | 問問開租：給合作夥伴的分析工具（`docs/ask-twrh-plan.md`）；`dataquery/`＝唯讀查工作 bucket 的 MCP 端點（Lambda）、`analyst/`＝分析員設定、`desk/`＝提問窗口（Cloudflare Worker，見其 README） | Python, DuckDB；TypeScript |
 
 ## First-Time Setup
 

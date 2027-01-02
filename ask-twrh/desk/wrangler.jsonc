@@ -1,0 +1,27 @@
+// 問問開租的提問窗口（ask-twrh.ddio.io）。資源 id 在建立後填入；密鑰用 `wrangler secret put`，不寫在這裡。
+{
+  "name": "ask-twrh-desk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "ask-twrh.ddio.io", "custom_domain": true }],
+  "triggers": { "crons": ["* * * * *"] },
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "4dd23c417f514a2b9391bdd9cf7b3700" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "ask-twrh", "database_id": "3aa84f80-3aed-4c71-a46b-2e592ce79699" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "ask-twrh" }],
+  "vars": {
+    "BASE_URL": "https://ask-twrh.ddio.io",
+    "ADMIN_EMAILS": "ddio@ddio.io",
+    "CASE_BUDGET_USD": "8",
+    "MAIL_FROM_NAME": "問問開租",
+    "MAX_RUNNING_PER_USER": "2",
+    "MAX_PHOTO_CALLS": "17",
+    "REPO_URL": "https://github.com/g0v/tw-rental-house-data",
+    // deploy.py apply 之後的三個 id（ask-twrh/analyst/.deployed.json），不是密鑰
+    "ANALYST_AGENT_ID": "agent_01L2hEtzj17kG9tWDA7AiCjH",
+    "ENVIRONMENT_ID": "env_01JPw6ZZxcFWqRjACB9ndeHz",
+    "VAULT_ID": "vlt_011CicrRysc22qzfVXMBJxJR"
+  }
+  // secrets：GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、ANTHROPIC_API_KEY、SESSION_SECRET、BOT_GMAIL_ADDRESS、BOT_GMAIL_APP_PASSWORD
+}
