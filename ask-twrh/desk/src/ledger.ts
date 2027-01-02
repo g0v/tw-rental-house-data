@@ -41,6 +41,37 @@ export interface Case {
   notified_round: number;
   stage: string | null;
   progress: string | null;
+  mode: "explore" | "report";
+  round: number;
+  spent_cents: number;
+}
+
+export interface Round {
+  case_id: string;
+  n: number;
+  kind: "explore" | "report";
+  question: string;
+  session_id: string | null;
+  status: CaseStatus | null;
+  cost_cents: number | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export async function listRounds(env: Env, caseId: string): Promise<Round[]> {
+  return (await env.DB.prepare("select * from rounds where case_id = ? order by n").bind(caseId).all<Round>()).results;
+}
+
+export async function insertRound(env: Env, r: Pick<Round, "case_id" | "n" | "kind" | "question">) {
+  await env.DB.prepare("insert into rounds (case_id, n, kind, question, created_at) values (?, ?, ?, ?, ?)")
+    .bind(r.case_id, r.n, r.kind, r.question, now()).run();
+}
+
+export async function updateRound(env: Env, caseId: string, n: number, fields: Partial<Round>) {
+  const entries = Object.entries(fields);
+  if (!entries.length) return;
+  await env.DB.prepare(`update rounds set ${entries.map(([k]) => `${k} = ?`).join(", ")} where case_id = ? and n = ?`)
+    .bind(...entries.map(([, v]) => v ?? null), caseId, n).run();
 }
 
 export const normEmail = (email: string) => email.trim().toLowerCase();
@@ -129,11 +160,11 @@ export async function runningCases(env: Env, limit = 20): Promise<Case[]> {
     .bind(limit).all<Case>()).results;
 }
 
-export async function insertCase(env: Env, c: Pick<Case, "id" | "email" | "question" | "budget_cents">) {
+export async function insertCase(env: Env, c: Pick<Case, "id" | "email" | "question" | "budget_cents" | "mode">) {
   const t = now();
   await env.DB.prepare(
-    "insert into cases (id, email, question, status, status_line, created_at, updated_at, budget_cents) values (?, ?, ?, 'running', '已送出，評估中', ?, ?, ?)",
-  ).bind(c.id, normEmail(c.email), c.question, t, t, c.budget_cents).run();
+    "insert into cases (id, email, question, status, status_line, created_at, updated_at, budget_cents, mode) values (?, ?, ?, 'running', '已送出', ?, ?, ?, ?)",
+  ).bind(c.id, normEmail(c.email), c.question, t, t, c.budget_cents, c.mode).run();
 }
 
 export async function updateCase(env: Env, id: string, fields: Partial<Case>) {

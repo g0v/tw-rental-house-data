@@ -10,9 +10,9 @@ import { googleAuthorizeUrl, googleEmail } from "./google";
 import * as ledger from "./ledger";
 import { sendMail } from "./mailer";
 import { welcomeMail } from "./mailtext";
-import { lastMessage, progressOf, reportOf } from "./mcp";
+import { progressOf, reportOf } from "./mcp";
 import { CaseTable, Layout, TermsBody, usd, when } from "./pages";
-import { STATUS_LABEL, safeFileName } from "./report";
+import { STATUS_LABEL, safeFileName, sanitizeReport } from "./report";
 import { cookie, randomToken, sign, verify } from "./session";
 import { TERMS_VERSION } from "./terms";
 
@@ -212,22 +212,35 @@ app.get("/cases/:id", async (c) => {
     try { found = await analyst.sync(c.env, found); } catch { /* 顯示上次同步的狀態 */ }
   }
   const report = await reportOf(c.env, found);
-  const question = found.status === "waiting" ? await lastMessage(c.env, found) : null;
   const files = analyst.filesOf(found);
+  const current = found;
+  const clean = (md: string) => raw(marked.parse(sanitizeReport(md, current.id, c.env.BASE_URL, files)) as string);
+  const rounds = await analyst.transcript(c.env, found);
   return page(c, "案件 " + found.id, <>
     <p class="meta">案件 {found.id}　{when(found.created_at)} 送出{ledger.isAdmin(user) ? `　提問人 ${found.email}` : ""}</p>
     <h1>{found.question}</h1>
     <p><span class="status">{STATUS_LABEL[found.status]}</span>　{found.status_line}</p>
     <p class="meta">花費 {usd(found.cost_cents)}（上限 {usd(found.budget_cents)}）{found.finished_at ? `　${when(found.finished_at)} 結束` : ""}
       {found.human_confirmed ? "　已由維護者確認" : ""}</p>
-    {found.status === "running" ? <p class="note">目前階段：<strong>{found.stage ?? "已送出"}</strong>（事前評估 → 查資料與計算 → 盲點檢查 → 寫報告）。
-      已查詢 {found.n_queries ?? 0} 次。分析要幾分鐘到半小時，這一頁每 30 秒自動更新。</p> : null}
+    {found.status === "running" ? (found.mode === "explore"
+      ? <p class="note">第 {found.round} 輪探索中，約一到三分鐘。這一頁每 30 秒自動更新。</p>
+      : <p class="note">定稿中，目前階段：<strong>{found.stage ?? "已送出"}</strong>（事前評估 → 查資料與計算 → 盲點檢查 → 寫報告）。
+        已查詢 {found.n_queries ?? 0} 次。定稿要十分鐘到半小時，這一頁每 30 秒自動更新。</p>) : null}
+    {found.status === "waiting" ? <p class="note">分析員有問題要問你（見下方最後一輪）。請回到你的 AI 助理回答。</p> : null}
+    {found.status === "explored" ? <p class="note">探索的回答還沒經過檢查。要繼續看別的切法，或要一份檢查過的報告（定稿），請回到你的 AI 助理。</p> : null}
     {progressOf(found).length ? <><h2>進度紀錄</h2>
       <table><tbody>{progressOf(found).map((n) => <tr><td style="white-space:nowrap">{n.時間}</td><td>{n.進度}</td></tr>)}</tbody></table></> : null}
     {found.status === "running" ? raw('<script>setTimeout(function(){location.reload()},30000)</script>') : null}
-    {question ? <><h2>分析員的問題</h2><div class="report">{raw(marked.parse(question) as string)}</div>
-      <p class="meta">請回到你的 AI 助理，用「回覆案件 {found.id}」回答。</p></> : null}
     {report ? <><h2>報告</h2><div class="report">{raw(marked.parse(report) as string)}</div></> : null}
+    {rounds.length ? <><h2>問答紀錄</h2>
+      {rounds.map((r) => <>
+        <h3>第 {r.n} 輪・{r.kind === "explore" ? "探索" : "定稿"}　<span class="meta">{when(r.created_at)}
+          {r.status ? `　${STATUS_LABEL[r.status]}` : "　進行中"}{r.cost_cents != null ? `　${usd(r.cost_cents)}` : ""}</span></h3>
+        <p><strong>問：</strong>{r.question}</p>
+        {r.answer && r.status !== "done"
+          ? <div class="report">{r.kind === "explore" ? <p class="meta">探索結果，未經檢查</p> : null}{clean(r.answer)}</div>
+          : r.status === "done" ? <p class="meta">報告見上方。</p> : null}
+      </>)}</> : null}
     {files.length ? <><h2>檔案</h2><ul>{files.map((name) => <li><a href={`/files/${found!.id}/${name}`}>{name}</a></li>)}</ul></> : null}
     {ledger.isAdmin(user) ? <>
       <h2>管理</h2>

@@ -19,19 +19,23 @@ function summary(c: ledger.Case, base: string) {
     送出時間: c.created_at,
     花費美元: c.cost_cents == null ? null : c.cost_cents / 100,
     上限美元: c.budget_cents / 100,
+    模式: c.mode === "explore" ? "探索" : "定稿",
+    第幾輪: c.round,
     階段: c.status === "running" ? c.stage ?? "已送出" : undefined,
-    已進行分鐘: c.status === "running" && !c.n_followups ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : undefined,
     查詢次數: c.n_queries ?? 0,
     有報告: !!c.has_report,
     網頁: `${base}/cases/${c.id}`,
   };
 }
 
-const HOW = "分析要幾分鐘到半小時。"
+const HOW_EXPLORE = "探索一輪約一到三分鐘。每 30 秒用 status 查一次；狀態變成「探索完成，等你下一步」時，"
+  + "把「回答」照原文給使用者（標明這是未經檢查的探索結果），問他接下來想看什麼。"
+  + "他要繼續看別的切法就用 reply；要一份檢查過、可以引用的報告就用 finalize。";
+const HOW_REPORT = "定稿要十分鐘到半小時。"
   + "【先做】開始等之前，先把「網頁」那個連結給使用者，告訴他那一頁會即時顯示進度紀錄、每 30 秒自動更新，完成時也會寄信通知。"
   + "【等的時候】每 60 到 90 秒用 status 查一次；「進度紀錄」裡新出現的每一句，連同時間照原文列給使用者看（不要濃縮成一句，也不要只說還在跑）。"
-  + "不要一次等好幾分鐘不出聲。"
   + "【結果】狀態是「等你回答」時，把分析員的問題原文轉給使用者，拿到回答後用 reply；「完成」後用 report 取報告。";
+const how = (c: ledger.Case) => (c.mode === "explore" ? HOW_EXPLORE : HOW_REPORT);
 
 /** 進度紀錄：每句帶台北時間。since 之後的才回（讓重複查詢只看到新的）。 */
 export function progressOf(c: ledger.Case): { 時間: string; 進度: string }[] {
@@ -65,23 +69,30 @@ export function createServer(env: Env) {
       try { return await fn(args); } catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
     };
 
+    const modeSchema = z.enum(["explore", "report"]).optional();
+
     server.registerTool("ask", {
-      description: "向「開放台灣民間租屋資料」的分析員提出一個問題（只回答租屋資料集與本專案程式架構的問題）。"
-        + "分析員會查完整資料、計算、做盲點檢查後寫報告。問題請寫清楚想知道什麼、要拿來做什麼、範圍（時間、地區、物件類型）。"
-        + HOW + "每題有花費上限，每人同時最多兩題在跑。",
-      inputSchema: z.object({ question: z.string().min(4).max(4000).describe("要問的問題，用自然語言寫") }),
-    }, guard(async ({ question }: { question: string }) => {
+      description: "向「開放台灣民間租屋資料」的分析員提出一個問題（只回答租屋資料集與本專案程式架構的問題），開一個新案件。"
+        + "兩種模式：explore（預設）＝探索，一到三分鐘回一個未經檢查的快答，適合來回摸索、還不確定要問什麼；"
+        + "report＝定稿，分析員做完整檢查與盲點審查後寫報告，十分鐘到半小時，適合問題已經很明確、要拿去引用。"
+        + "探索之後可以用 reply 繼續問、用 finalize 把探索結果定稿成報告，不用重開案件。"
+        + "每個案件有花費上限（含所有輪次），每人同時最多兩題在跑。",
+      inputSchema: z.object({
+        question: z.string().min(2).max(4000).describe("要問的問題，用自然語言寫"),
+        mode: modeSchema.describe("explore（預設，快答）或 report（完整報告）"),
+      }),
+    }, guard(async ({ question, mode }: { question: string; mode?: "explore" | "report" }) => {
       const user = await me();
       const max = Number(env.MAX_RUNNING_PER_USER || "2");
       if (await ledger.countRunning(env, user.email) >= max) return fail(`你已經有 ${max} 題在分析中，等其中一題結束或取消後再送。`);
-      const c = await analyst.openCase(env, user.email, question.trim());
-      return text(JSON.stringify({ ...summary(c, env.BASE_URL), 說明: HOW }, null, 1));
+      const c = await analyst.openCase(env, user.email, question.trim(), mode ?? "explore");
+      return text(JSON.stringify({ ...summary(c, env.BASE_URL), 說明: how(c) }, null, 1));
     }));
 
     server.registerTool("status", {
-      description: "查一個案件的進度：目前階段（事前評估、查資料與計算、盲點檢查、寫報告）、分析員沿路寫的進度紀錄、已花的時間與費用；"
-        + "或結果：等你回答（附分析員的問題）、完成、做不出來、範圍外、已中止、超過上限。"
-        + "分析中請每 60 到 90 秒查一次，把新出現的進度句連同時間照原文列給使用者。",
+      description: "查一個案件的進度或這一輪的結果。分析中：目前階段、分析員沿路寫的進度紀錄、已花的費用。"
+        + "停下來：探索完成（附「回答」）、等你回答（附分析員的問題）、完成（用 report 取報告）、做不出來、範圍外、已中止、超過上限。"
+        + "探索中每 30 秒查一次；定稿中每 60 到 90 秒查一次，並把新出現的進度句連同時間照原文列給使用者。",
       inputSchema: z.object({ case_id: z.string().describe("ask 回傳的案件編號") }),
     }, guard(async ({ case_id }: { case_id: string }) => {
       const user = await me();
@@ -89,24 +100,58 @@ export function createServer(env: Env) {
       if (c.status === "running") c = await analyst.sync(env, c);
       const out: Record<string, unknown> = summary(c, env.BASE_URL);
       out["進度紀錄"] = progressOf(c);
-      if (c.status === "running") out["說明"] = "還在分析。把「進度紀錄」裡上次之後新出現的每一句，連同時間照原文列給使用者，60 到 90 秒後再查一次。使用者也可以開「網頁」的連結看即時進度。";
-      if (c.status === "waiting") out["分析員的問題"] = await lastMessage(env, c) ?? c.status_line;
+      if (c.status === "running") out["說明"] = how(c);
+      else if (c.status !== "done") {
+        const answer = await lastAnswer(env, c);
+        if (answer) out[c.status === "waiting" ? "分析員的問題" : "回答"] = answer;
+        if (c.status === "explored") {
+          out["說明"] = "這是未經檢查的探索結果，請照原文給使用者並標明。接下來：reply 繼續探索，或 finalize 定稿成報告。"
+            + (analyst.remainingCents(c) < 300 ? `這個案件只剩 US$${(analyst.remainingCents(c) / 100).toFixed(2)}，再探索可能不夠定稿。` : "");
+        }
+      }
       return text(JSON.stringify(out, null, 1));
     }));
 
+    /** 案件停著、額度還夠、沒超過同時上限，才能開下一輪。 */
+    async function canContinue(c: ledger.Case): Promise<string | null> {
+      if (c.status === "running") return "分析員還在跑，等它停下來再說；或先用 cancel 中止。";
+      if (c.status !== "waiting" && analyst.remainingCents(c) < analyst.MIN_ROUND_CENTS) {
+        return "這個案件的花費已到上限，請用 ask 開新案件，並把目前的結論寫進問題裡。";
+      }
+      const max = Number(env.MAX_RUNNING_PER_USER || "2");
+      if (await ledger.countRunning(env, c.email) >= max) return `已經有 ${max} 題在分析中，等其中一題結束後再繼續。`;
+      return null;
+    }
+
     server.registerTool("reply", {
-      description: "回答分析員的反問，或在報告完成後追問。同一個案件的花費上限含追問；用完就要用 ask 開新案件。",
-      inputSchema: z.object({ case_id: z.string(), text: z.string().min(1).max(4000).describe("你的回答或追問") }),
-    }, guard(async ({ case_id, text: body }: { case_id: string; text: string }) => {
+      description: "在同一個案件裡繼續：回答分析員的反問，或接著問下一個問題（換個切法、追問細節）。"
+        + "預設用探索模式快答；分析員正在等你回答時，會接回原本那一輪。案件的花費上限含所有輪次。",
+      inputSchema: z.object({
+        case_id: z.string(),
+        text: z.string().min(1).max(4000).describe("你的回答或下一個問題"),
+        mode: modeSchema.describe("這一輪用 explore（預設）或 report；回答分析員的反問時不用填"),
+      }),
+    }, guard(async ({ case_id, text: body, mode }: { case_id: string; text: string; mode?: "explore" | "report" }) => {
       const user = await me();
       const c = await mine(user, case_id);
-      if (c.status === "running") return fail("分析員還在跑，等它停下來再回覆；或先用 cancel 中止。");
-      if (c.status === "over_budget") return fail("這個案件的花費已到上限，請用 ask 開新案件，並把前一份報告的結論寫進問題裡。");
-      if (c.status === "cancelled" || c.status === "error" || !c.session_id) return fail("這個案件已結束，不能再追問，請用 ask 開新案件。");
-      const max = Number(env.MAX_RUNNING_PER_USER || "2");
-      if (await ledger.countRunning(env, c.email) >= max) return fail(`已經有 ${max} 題在分析中，等其中一題結束後再追問。`);
-      await analyst.followUp(env, c, body.trim());
-      return text(JSON.stringify(summary((await ledger.getCase(env, c.id))!, env.BASE_URL), null, 1));
+      const blocked = await canContinue(c);
+      if (blocked) return fail(blocked);
+      const next = await analyst.nextRound(env, c, body.trim(), mode ?? "explore");
+      return text(JSON.stringify({ ...summary(next, env.BASE_URL), 說明: how(next) }, null, 1));
+    }));
+
+    server.registerTool("finalize", {
+      description: "把這個案件探索過的內容定稿成一份報告：分析員會重算、做完整檢查、送盲點審查，十分鐘到半小時。"
+        + "可以用 note 指定報告要回答的題目或範圍；不填就把探索過的主題整理成報告。",
+      inputSchema: z.object({ case_id: z.string(), note: z.string().max(4000).optional().describe("報告要回答什麼、要強調或排除什麼") }),
+    }, guard(async ({ case_id, note }: { case_id: string; note?: string }) => {
+      const user = await me();
+      const c = await mine(user, case_id);
+      if (c.status === "waiting") return fail("分析員正在等你回答，請先用 reply 回答它。");
+      const blocked = await canContinue(c);
+      if (blocked) return fail(blocked);
+      const next = await analyst.nextRound(env, c, note?.trim() || "定稿：把這個案件探索過的內容寫成報告。", "report");
+      return text(JSON.stringify({ ...summary(next, env.BASE_URL), 說明: how(next) }, null, 1));
     }));
 
     server.registerTool("cancel", {
@@ -115,7 +160,7 @@ export function createServer(env: Env) {
     }, guard(async ({ case_id }: { case_id: string }) => {
       const user = await me();
       const c = await mine(user, case_id);
-      if (analyst.isFinal(c.status)) return text("這個案件已經結束了。");
+      if (c.status !== "running" && c.status !== "waiting") return text("這個案件目前沒有在跑。");
       await analyst.cancel(env, c);
       return text("已中止。");
     }));
@@ -139,7 +184,8 @@ export function createServer(env: Env) {
       if (c.status === "running") c = await analyst.sync(env, c);
       const body = await reportOf(env, c);
       if (body == null) {
-        return fail(c.status === "running" ? "還在分析中，還沒有報告。" : `這個案件沒有報告（狀態：${STATUS_LABEL[c.status]}）。${c.status_line ?? ""}`);
+        return fail(c.status === "running" ? "還在分析中，還沒有報告。"
+          : `這個案件還沒有報告（狀態：${STATUS_LABEL[c.status]}）。探索的回答用 status 看；要報告請用 finalize。`);
       }
       return text(body);
     }));
@@ -155,14 +201,10 @@ export async function reportOf(env: Env, c: ledger.Case): Promise<string | null>
   return sanitizeReport(await file.text(), c.id, env.BASE_URL, analyst.filesOf(c));
 }
 
-/** 分析員停下來時的最後一段話（它的反問）。從我們留存的紀錄讀。 */
-export async function lastMessage(env: Env, c: ledger.Case): Promise<string | null> {
-  const stored = await env.FILES.get(`cases/${c.id}/events.json`);
-  if (!stored) return null;
-  const events = await stored.json<{ type: string; content?: { type?: string; text?: string }[] }[]>();
-  const last = events.filter((e) => e.type === "agent.message").pop();
-  const body = (last?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n");
-  return body ? sanitizeReport(body, c.id, env.BASE_URL, analyst.filesOf(c)) : null;
+/** 目前這一輪分析員停下來時說的話（探索的回答、或它的反問），已過濾連結。 */
+export async function lastAnswer(env: Env, c: ledger.Case): Promise<string | null> {
+  const stored = await env.FILES.get(`cases/${c.id}/r${c.round}/answer.md`);
+  return stored ? sanitizeReport(await stored.text(), c.id, env.BASE_URL, analyst.filesOf(c)) : null;
 }
 
 export function mcpHandler(env: Env) {

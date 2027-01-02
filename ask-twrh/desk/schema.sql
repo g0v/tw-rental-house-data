@@ -30,9 +30,26 @@ create table if not exists cases (
   files text,                        -- JSON：產出檔名清單
   human_confirmed integer not null default 0,
   n_followups integer not null default 0,
+  mode text not null default 'report',   -- 目前這一輪：explore | report
+  round integer not null default 1,      -- 第幾輪（每輪一場新的 session；分析員反問後的回答留在同一輪）
+  spent_cents integer not null default 0, -- 前幾輪已花的（cost_cents＝它＋目前這一輪）
   stage text,                        -- 目前階段（給人看的）
   progress text,                     -- JSON：[{t, text}] 分析員沿路寫的進度句
   notified_round integer not null default 0   -- 已寄過通知的回合（第 n 次停下來）；防止排程與查進度同時寄兩封
 );
 create index if not exists cases_email on cases (email, created_at);
 create index if not exists cases_status on cases (status);
+
+-- 每一輪的問與答（答案全文在 R2：cases/<id>/r<n>/answer.md）
+create table if not exists rounds (
+  case_id text not null,
+  n integer not null,
+  kind text not null,                -- explore | report
+  question text not null,
+  session_id text,
+  status text,                       -- 這一輪停下來時的狀態
+  cost_cents integer,
+  created_at text not null,
+  finished_at text,
+  primary key (case_id, n)
+);

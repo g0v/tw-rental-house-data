@@ -1,16 +1,16 @@
 /** 報告與狀態的純函數：狀態標記判讀、外部連結過濾。安全邊界的一部分，改動要跑測試。 */
 
 export type CaseStatus =
-  | "running" | "waiting" | "done" | "cannot" | "out_of_scope" | "aborted"
+  | "running" | "explored" | "waiting" | "done" | "cannot" | "out_of_scope" | "aborted"
   | "over_budget" | "cancelled" | "error";
 
 export const STATUS_LABEL: Record<CaseStatus, string> = {
-  running: "分析中", waiting: "等你回答", done: "完成", cannot: "做不出來", out_of_scope: "範圍外",
+  running: "分析中", explored: "探索完成，等你下一步", waiting: "等你回答", done: "完成", cannot: "做不出來", out_of_scope: "範圍外",
   aborted: "已中止", over_budget: "超過上限", cancelled: "已取消", error: "出錯",
 };
 
 const MARKERS: [string, CaseStatus][] = [
-  ["【等你回答】", "waiting"], ["【完成】", "done"], ["【做不出來】", "cannot"],
+  ["【探索】", "explored"], ["【等你回答】", "waiting"], ["【完成】", "done"], ["【做不出來】", "cannot"],
   ["【範圍外】", "out_of_scope"], ["【中止】", "aborted"],
 ];
 
@@ -85,8 +85,27 @@ export function progressNotes(events: Ev[]): ProgressNote[] {
   return notes.slice(-40);
 }
 
+/** 去掉開頭的狀態標記那一行，剩下的才是給人看的內容。 */
+export function stripMarker(text: string): string {
+  const trimmed = text.trimStart();
+  for (const [marker] of MARKERS) if (trimmed.startsWith(marker)) return trimmed.slice(marker.length).trimStart();
+  return trimmed;
+}
+
+export type RoundKind = "explore" | "report";
+
+/** 每一輪開場給分析員的訊息（格式與 analyst.md「每一輪是一場新的對話」對應）。 */
+export function seedMessage(o: { budgetCents: number; kind: RoundKind; notes?: string | null; methods?: string | null; question: string }): string {
+  const parts = [`【上限 US$${(o.budgetCents / 100).toFixed(2)}】`, `【模式：${o.kind === "explore" ? "探索" : "定稿"}】`];
+  if (o.notes?.trim()) parts.push(`【案件筆記】\n${o.notes.trim()}\n【案件筆記結束】`);
+  if (o.kind === "report" && o.methods?.trim()) parts.push(`【前幾輪的工作紀錄】\n${o.methods.trim()}\n【工作紀錄結束】`);
+  parts.push(`【這一輪的問題】\n${o.question.trim()}`);
+  return parts.join("\n\n");
+}
+
 /** 從事件推目前階段：事前評估 → 查資料與計算 → 盲點檢查 → 寫報告。只看最後一次提問之後的事件。 */
-export function stageOf(events: Ev[]): string {
+export function stageOf(events: Ev[], kind: RoundKind = "report"): string {
+  if (kind === "explore") return "探索中";
   let start = 0;
   events.forEach((e, i) => { if (e.type === "user.message") start = i; });
   const turn = events.slice(start);

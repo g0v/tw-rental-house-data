@@ -84,3 +84,25 @@ describe("進度", () => {
     expect(stageOf([{ type: "user.message" }, write, { type: "user.message" }, q])).toBe("事前評估");
   });
 });
+
+import { seedMessage, stripMarker } from "../src/report";
+
+describe("探索與定稿", () => {
+  it("探索的標記與去標記", () => {
+    expect(statusFromMessage("【探索】\n台北市 1,234 筆", "end_turn")).toBe("explored");
+    expect(stripMarker("【探索】\n台北市 1,234 筆")).toBe("台北市 1,234 筆");
+    expect(stripMarker("沒有標記")).toBe("沒有標記");
+    expect(stageOf([{ type: "user.message" }], "explore")).toBe("探索中");
+  });
+  it("每輪開場訊息：第一輪沒有筆記；探索不帶工作紀錄；定稿兩樣都帶", () => {
+    const first = seedMessage({ budgetCents: 800, kind: "explore", question: " 台北套房租金？ " });
+    expect(first).toBe("【上限 US$8.00】\n\n【模式：探索】\n\n【這一輪的問題】\n台北套房租金？");
+    const explore = seedMessage({ budgetCents: 650, kind: "explore", notes: "筆記", methods: "SQL", question: "改看新北" });
+    expect(explore).toContain("【案件筆記】\n筆記\n【案件筆記結束】");
+    expect(explore).not.toContain("工作紀錄");
+    const report = seedMessage({ budgetCents: 500, kind: "report", notes: "筆記", methods: "SQL", question: "定稿" });
+    expect(report).toContain("【模式：定稿】");
+    expect(report).toContain("【前幾輪的工作紀錄】\nSQL\n【工作紀錄結束】");
+    expect(report.indexOf("【這一輪的問題】")).toBeGreaterThan(report.indexOf("【工作紀錄結束】"));
+  });
+});
