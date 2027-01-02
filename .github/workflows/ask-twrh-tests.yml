@@ -1,0 +1,22 @@
+name: ask-twrh tests
+
+on:
+  push:
+    branches: [master]
+    paths: ['ask-twrh/**', '.github/workflows/ask-twrh-tests.yml']
+  pull_request:
+    paths: ['ask-twrh/**', '.github/workflows/ask-twrh-tests.yml']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ask-twrh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r dataquery/requirements.txt
+      - run: python -m unittest discover -s tests -t .

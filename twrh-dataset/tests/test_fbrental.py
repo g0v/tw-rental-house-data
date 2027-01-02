@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from fbrental import cost, extract, pack, schema, units
+from fbrental import cost, extract, pack, schema, tables, units
 
 DATE = '2026-12-27'
 
@@ -293,6 +293,37 @@ class DailyTests(unittest.TestCase):
         extracted = {'2026-12-26/summary.json': 1, '2026-12-27/posts.jsonl': 1}
         self.assertEqual(fbdaily.pending_packs(archived, extracted), ['2026-12-27', '2026-12-27.r2'])
         self.assertEqual(fbdaily.pending_packs({}, {}), [])
+
+
+class TablesTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_fixed_schema_and_extra(self):
+        import pyarrow.parquet as pq
+        path = os.path.join(self.tmp.name, 'fb-rental-{}.zip'.format(DATE))
+        make_pack(path, [raw_row(1, '套房 8000', reactions='3', brand_new_field={'a': 1}),
+                         raw_row('2', None, shared_text=None)])
+        counts = tables.write(pack.Pack(path), self.tmp.name, DATE)
+        self.assertEqual(counts, {'raw.parquet': 2, 'heat.parquet': 0})
+        raw = pq.read_table(os.path.join(self.tmp.name, 'raw.parquet'))
+        self.assertEqual(raw.schema.names, [n for n, _ in tables.RAW_FIELDS] + ['pack', 'extra'])
+        self.assertEqual(str(raw.schema.field('shared_text').type), 'string')     # 整欄空也是字串型別
+        rows = raw.to_pylist()
+        self.assertEqual((rows[0]['post_id'], rows[0]['reactions'], rows[0]['pack']), ('1', 3, DATE))
+        self.assertEqual(json.loads(rows[0]['extra']), {'brand_new_field': {'a': 1}})
+        self.assertIsNone(rows[1]['extra'])
+        heat = pq.read_table(os.path.join(self.tmp.name, 'heat.parquet'))
+        self.assertEqual(heat.schema.names, [n for n, _ in tables.HEAT_FIELDS] + ['pack', 'extra'])
+
+    def test_pending_tables(self):
+        from twrhctl.commands import fbdaily
+        archived = {'2026-12-25.zip': 1, '2026-12-26.zip': 1, '2026-12-26.r2.zip': 1, 'junk.txt': 1}
+        converted = {'2026-12-25/raw.parquet': 1, '2026-12-25/heat.parquet': 1, '2026-12-26/raw.parquet': 1}
+        self.assertEqual(fbdaily.pending_tables(archived, converted), ['2026-12-26', '2026-12-26.r2'])
+        self.assertEqual(fbdaily.pending_tables(archived, converted, limit=1), ['2026-12-26'])
 
 
 class CostTests(unittest.TestCase):

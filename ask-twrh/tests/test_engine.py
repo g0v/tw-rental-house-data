@@ -1,0 +1,160 @@
+import os
+import tempfile
+import unittest
+
+from dataquery.engine import Engine, QueryError
+from tests import fixtures
+
+
+class EngineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, 'w2')
+        os.makedirs(cls.root)
+        codes = fixtures.build(cls.root)
+        cls.outside = os.path.join(cls.tmp.name, 'secret.csv')
+        with open(cls.outside, 'w') as f:
+            f.write('k,v\ntoken,hunter2\n')
+        cls.engine = Engine(cls.root, codes, timeout=2).open()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def rows(self, sql, **kw):
+        return self.engine.run(sql, **kw)['rows']
+
+    # ---- 資料表 ----
+
+    def test_tables_listed(self):
+        names = {t['name'] for t in self.engine.describe()['tables']}
+        self.assertLessEqual({'snapshot', 'snapshot_full', 'houses', 'deal_events', 'fb_extract',
+                              'code_city'}, names)
+
+    def test_snapshot_has_date_and_no_vendor_extra(self):
+        cols = [c['name'] for c in self.engine.describe('snapshot')['columns']]
+        self.assertIn('snapshot_date', cols)
+        self.assertNotIn('vendor_extra', cols)
+        self.assertNotIn('filename', cols)
+        self.assertIn('vendor_extra',
+                      [c['name'] for c in self.engine.describe('snapshot_full')['columns']])
+
+    def test_snapshot_by_day_and_schema_evolution(self):
+        self.assertEqual(self.rows('select snapshot_date, count(*) from snapshot group by 1 order by 1'),
+                         [['2026-12-30', 3], ['2026-12-31', 2]])
+        # 第一天的檔案沒有 n_price_changes，union_by_name 補 NULL
+        self.assertEqual(self.rows("select count(n_price_changes) from snapshot "
+                                   "where snapshot_date = '2026-12-30'"), [[0]])
+
+    def test_houses_reads_newest_latest_file(self):
+        self.assertEqual(self.rows('select vendor_house_id from houses order by 1'),
+                         [['h1'], ['h2'], ['h3']])
+
+    def test_exclusions_apply_everywhere(self):
+        for table in ('snapshot', 'snapshot_full', 'houses'):
+            got = self.rows(f"select count(*) from {table} "
+                            "where vendor_house_id in ('h4', 'h5') or author_key = 'gone'")
+            self.assertEqual(got, [[0]], table)
+        self.assertEqual(self.rows('select vendor_house_id from deal_events'), [['h2']])
+        self.assertEqual(self.rows('select post_id from fb_extract order by 1'), [['p1'], ['p2']])
+
+    def test_fb_posts_hide_author_unless_full(self):
+        cols = [c['name'] for c in self.engine.describe('fb_posts')['columns']]
+        self.assertIn('author_key', cols)
+        self.assertNotIn('author_name', cols)
+        self.assertNotIn('author_id', cols)
+        # 同一位發文者的雜湊相同，可以分組
+        self.assertEqual(self.rows('select count(distinct author_key), count(*) from fb_posts'), [[1, 2]])
+        self.assertEqual(self.rows('select post_id, author_name from fb_posts_full order by 1'),
+                         [['p1', '王小明'], ['p2', '王小明']])
+        self.assertEqual(self.rows('select post_id from fb_heat'), [['p1']])
+
+    def test_fb_units_unnest(self):
+        self.assertEqual(self.rows('select pack_date, count(*) from '
+                                   '(select pack_date, unnest(units) from fb_extract) group by 1'),
+                         [['2026-12-31', 3]])
+
+    def test_code_table(self):
+        self.assertEqual(self.rows('select "代表" from code_city where "編碼" = 17'), [['台北市']])
+
+    # ---- 邊界 ----
+
+    def test_rejects_non_select(self):
+        for sql in ("copy (select 1) to '%s/x.csv'" % self.root,
+                    'create table t as select 1',
+                    'drop view snapshot',
+                    'insert into _excluded values (1, 2)',
+                    "set memory_limit = '10GB'",
+                    'install httpfs',
+                    "attach '%s/x.db' as x" % self.root):
+            with self.assertRaises(QueryError, msg=sql):
+                self.engine.run(sql)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'x.csv')))
+
+    def test_rejects_multiple_statements(self):
+        with self.assertRaises(QueryError):
+            self.engine.run('select 1; select 2')
+
+    def test_cannot_read_outside_root(self):
+        for sql in (f"select * from read_csv('{self.outside}')",
+                    f"select * from read_text('{self.outside}')",
+                    "select * from read_text('/proc/self/environ')",
+                    "select * from read_csv('https://example.com/a.csv')",
+                    f"select * from glob('{self.tmp.name}/*')"):
+            with self.assertRaises(QueryError, msg=sql):
+                self.engine.run(sql)
+
+    def test_configuration_locked(self):
+        with self.assertRaises(QueryError):
+            self.engine.run("select set_config('enable_external_access', 'true')")
+        self.assertEqual(self.rows("select current_setting('enable_external_access')"), [[False]])
+
+    def test_timeout_then_usable(self):
+        with self.assertRaises(QueryError) as ctx:
+            self.engine.run('select count(*) from range(100000000000) t where t.range % 7 = 3')
+        self.assertIn('秒', str(ctx.exception))
+        self.assertEqual(self.rows('select 1'), [[1]])
+
+    def test_row_cap(self):
+        out = self.engine.run('select * from range(1000)', max_rows=10)
+        self.assertEqual(out['row_count'], 10)
+        self.assertTrue(out['truncated'])
+        out = self.engine.run('select * from range(5)')
+        self.assertFalse(out['truncated'])
+        self.assertEqual(self.engine.run('select * from range(100000)', max_rows=10**9)['row_count'],
+                         self.engine.hard_max_rows)
+
+    def test_cell_and_output_cap(self):
+        out = self.engine.run("select repeat('x', 10000)")
+        self.assertIn('截斷', out['rows'][0][0])
+        out = self.engine.run("select repeat('y', 3000) from range(200)")
+        self.assertTrue(out['truncated'])
+        self.assertLess(out['row_count'], 200)
+
+    def test_values_are_json_safe(self):
+        import json
+        out = self.engine.run("select date '2026-12-31', timestamptz '2026-12-31 01:02:03+08', "
+                              "1.5::decimal(5,2), [1, 2], {'a': 1}, null")
+        json.dumps(out)
+        self.assertEqual(out['rows'][0][0], '2026-12-31')
+        self.assertEqual(out['rows'][0][2], 1.5)
+        self.assertEqual(out['rows'][0][1], '2026-12-31T01:02:03+08:00')
+
+    def test_sql_side_uses_taipei_time(self):
+        # 台北 12/31 01:02 在 UTC 還是 12/30；SQL 裡取日期要拿到 12/31
+        self.assertEqual(self.rows("select (timestamptz '2026-12-30 17:02:03+00')::date, "
+                                   "current_setting('TimeZone')"), [['2026-12-31', 'Asia/Taipei']])
+
+
+class MissingDataTest(unittest.TestCase):
+    def test_missing_tables_are_reported_not_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = Engine(tmp, os.path.join(tmp, 'nope')).open()
+            self.assertEqual(engine.describe()['tables'], [])
+            self.assertIn('snapshot', engine.describe()['unavailable'])
+            self.assertEqual(engine.run('select 1')['rows'], [[1]])
+
+
+if __name__ == '__main__':
+    unittest.main()
