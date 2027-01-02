@@ -100,10 +100,15 @@ class Engine:
 
         con.execute('create table _excluded (kind varchar, value varchar)')
         excl = catalog.exclusions_path(self.root)
-        if has(excl):
+        # 名單還沒建立＝沒有人要求排除。S3 上對「不含萬用字元的路徑」做 glob 不會檢查檔案在不在，
+        # 所以直接讀、只把「檔案不存在」當成空名單；其他讀取錯誤照樣丟出（寧可開不起來也不要漏套名單）。
+        try:
             con.execute(f'''insert into _excluded
                 select kind, cast(value as varchar)
                   from read_csv('{excl}', header = true, all_varchar = true)''')
+        except duckdb.Error as e:
+            if not any(mark in str(e) for mark in ('404', 'No files found', 'does not exist')):
+                raise
 
         latest = con.execute(
             'select max(file) from glob(?)',

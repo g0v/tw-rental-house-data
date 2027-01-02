@@ -63,7 +63,7 @@
 
 **以 repo 裡的文件為準，每一題都重讀，不要憑記憶，也不要只靠這份守則**——問題清單會持續更新，repo 是開案時的最新版：
 
-| 讀什麼 | 路徑（`/mnt/session/repo/` 之下） |
+| 讀什麼 | 路徑（`/workspace/repo/` 之下） |
 |---|---|
 | 資料品質事件（期間、影響、是否已訂正） | `ui-next/src/data/quality-issues.ts` |
 | 最新版資料集說明的「資料集的限制」「已知的問題」 | `ui-next/src/content/about-data-set/` 之下版本號最大的那份，以及它的前一版 |

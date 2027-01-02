@@ -164,7 +164,7 @@ resource "aws_iam_role_policy" "ci_ask_dataquery" {
       },
       {
         Effect   = "Allow"
-        Action   = ["lambda:GetFunction", "lambda:UpdateFunctionCode"]
+        Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode"] # wait function-updated 要 GetFunctionConfiguration
         Resource = ["arn:aws:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:${local.ask_dataquery_name}"]
       },
     ]
