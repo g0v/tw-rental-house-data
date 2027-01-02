@@ -180,3 +180,12 @@ export async function monthlyCost(env: Env) {
      from cases group by 1, 2 order by 1 desc, 4 desc`,
   ).all<{ month: string; email: string; n_cases: number; cost_cents: number }>()).results;
 }
+
+/** 最近 24 小時開的案件花了多少（美分）：這個人的，與所有人的。 */
+export async function spentLastDay(env: Env, email: string): Promise<{ mine: number; all: number }> {
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const row = await env.DB.prepare(
+    "select coalesce(sum(case when email = ? then cost_cents end), 0) mine, coalesce(sum(cost_cents), 0) total from cases where updated_at > ?",
+  ).bind(normEmail(email), since).first<{ mine: number; total: number }>();
+  return { mine: row?.mine ?? 0, all: row?.total ?? 0 };
+}

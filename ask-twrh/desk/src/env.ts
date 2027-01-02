@@ -10,6 +10,8 @@ export interface Env {
   CASE_BUDGET_USD: string;
   MAX_RUNNING_PER_USER: string;
   MAX_PHOTO_CALLS: string;
+  USER_DAILY_USD?: string;
+  TOTAL_DAILY_USD?: string;
   REPO_URL: string;
   ANALYST_AGENT_ID: string;
   ENVIRONMENT_ID: string;

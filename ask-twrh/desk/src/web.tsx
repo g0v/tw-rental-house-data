@@ -3,7 +3,6 @@ import { AuthorizationError } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { raw } from "hono/html";
-import { marked } from "marked";
 import * as analyst from "./analyst";
 import type { Env, Props } from "./env";
 import { usageToday } from "./direct";
@@ -13,7 +12,8 @@ import { sendMail } from "./mailer";
 import { welcomeMail } from "./mailtext";
 import { progressOf, reportOf } from "./mcp";
 import { CaseTable, Layout, TermsBody, usd, when } from "./pages";
-import { STATUS_LABEL, safeFileName, sanitizeReport } from "./report";
+import { renderMarkdown } from "./render";
+import { STATUS_LABEL, safeFileName } from "./report";
 import { cookie, randomToken, sign, verify } from "./session";
 import { TERMS_VERSION } from "./terms";
 
@@ -27,10 +27,14 @@ const DAY = 86400_000;
 const setCookie = (name: string, value: string, maxAge: number) =>
   `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
 
-const page = (c: C, title: string, body: unknown, status = 200) =>
+// 頁面不跑任何 script、不載外部資源：就算報告裡混進惡意內容，也執行不了、帶不出去
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://accounts.google.com; "
+  + "base-uri 'none'; frame-ancestors 'none'";
+const page = (c: C, title: string, body: unknown, status = 200, refresh?: number) =>
   c.html(<Layout title={title} user={c.get("user")}>{body as never}</Layout>, status as 200, {
-    "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'",
-    "Referrer-Policy": "same-origin",
+    "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": CSP,
+    "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
+    ...(refresh ? { Refresh: String(refresh) } : {}),
   });
 
 // 每個請求先認人：cookie → email → 帳本。user 是 null＝沒登入或不在名單內。
@@ -215,7 +219,7 @@ app.get("/cases/:id", async (c) => {
   const report = await reportOf(c.env, found);
   const files = analyst.filesOf(found);
   const current = found;
-  const clean = (md: string) => raw(marked.parse(sanitizeReport(md, current.id, c.env.BASE_URL, files)) as string);
+  const clean = (md: string) => raw(renderMarkdown(md, current.id, c.env.BASE_URL, files));
   const rounds = await analyst.transcript(c.env, found);
   return page(c, "案件 " + found.id, <>
     <p class="meta">案件 {found.id}　{when(found.created_at)} 送出{ledger.isAdmin(user) ? `　提問人 ${found.email}` : ""}</p>
@@ -231,8 +235,7 @@ app.get("/cases/:id", async (c) => {
     {found.status === "explored" ? <p class="note">探索的回答還沒經過檢查。要繼續看別的切法，或要一份檢查過的報告（定稿），請回到你的 AI 助理。</p> : null}
     {progressOf(found).length ? <><h2>進度紀錄</h2>
       <table><tbody>{progressOf(found).map((n) => <tr><td style="white-space:nowrap">{n.時間}</td><td>{n.進度}</td></tr>)}</tbody></table></> : null}
-    {found.status === "running" ? raw('<script>setTimeout(function(){location.reload()},30000)</script>') : null}
-    {report ? <><h2>報告</h2><div class="report">{raw(marked.parse(report) as string)}</div></> : null}
+    {report ? <><h2>報告</h2><div class="report">{clean(report)}</div></> : null}
     {rounds.length ? <><h2>問答紀錄</h2>
       {rounds.map((r) => <>
         <h3>第 {r.n} 輪・{r.kind === "explore" ? "探索" : "定稿"}　<span class="meta">{when(r.created_at)}
@@ -253,7 +256,7 @@ app.get("/cases/:id", async (c) => {
         <a href={`/admin/cases/${found.id}/events.json`}>對話紀錄（JSON）</a>
       </form>
     </> : null}
-  </>);
+  </>, 200, found.status === "running" ? 30 : undefined);
 });
 
 app.get("/files/:id/:name", async (c) => {

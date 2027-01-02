@@ -67,6 +67,15 @@ export function createServer(env: Env) {
       if (!c || !ledger.canSee(user, c)) throw new Error("找不到這個案件。");
       return c;
     }
+    /** 花費的日上限（每人、全站）：擋帳號被盜用或程式失控時一直開新案件。案件本身的上限另計。 */
+    async function overDailyCap(user: ledger.User): Promise<string | null> {
+      const spent = await ledger.spentLastDay(env, user.email);
+      const mine = Number(env.USER_DAILY_USD || "30") * 100, all = Number(env.TOTAL_DAILY_USD || "100") * 100;
+      if (spent.mine >= mine) return `你最近 24 小時的分析花費已到上限（US$${mine / 100}），請明天再問，或聯絡維護者。自己查資料（data_query）不受影響。`;
+      if (spent.all >= all) return "今天整個服務的分析花費已到上限，請明天再問，或聯絡維護者。";
+      return null;
+    }
+
     const guard = <A>(fn: (args: A) => Promise<ReturnType<typeof text>>) => async (args: A) => {
       try { return await fn(args); } catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
     };
@@ -88,6 +97,8 @@ export function createServer(env: Env) {
       const user = await me();
       const max = Number(env.MAX_RUNNING_PER_USER || "2");
       if (await ledger.countRunning(env, user.email) >= max) return fail(`你已經有 ${max} 題在分析中，等其中一題結束或取消後再送。`);
+      const capped = await overDailyCap(user);
+      if (capped) return fail(capped);
       const c = await analyst.openCase(env, user.email, question.trim(), mode ?? "explore");
       return text(JSON.stringify({ ...summary(c, env.BASE_URL), 說明: how(c) }, null, 1));
     }));
@@ -148,7 +159,7 @@ export function createServer(env: Env) {
       }
       const max = Number(env.MAX_RUNNING_PER_USER || "2");
       if (await ledger.countRunning(env, c.email) >= max) return `已經有 ${max} 題在分析中，等其中一題結束後再繼續。`;
-      return null;
+      return overDailyCap(await me());
     }
 
     server.registerTool("reply", {

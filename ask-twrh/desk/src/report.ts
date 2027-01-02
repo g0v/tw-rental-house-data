@@ -43,32 +43,44 @@ function allowed(url: string, base: string): boolean {
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 export const safeFileName = (name: string) => SAFE_NAME.test(name) && !name.includes("..");
 
+/** 這個網址可以留嗎：自己案件的檔案、頁內錨點、允許名單上的網域。其餘（含 javascript:、data:、//host、相對路徑）都不行。 */
+export function linkVerdict(href: string, caseId: string, base: string, files: string[]): { keep: boolean; href: string } {
+  const target = href.trim().replace(/^<|>$/g, "");
+  const name = target.replace(/^\.\//, "");
+  const own = `${base}/files/${caseId}/`;
+  if (safeFileName(name) && files.includes(name)) return { keep: true, href: own + name };
+  if (target.startsWith(own) && safeFileName(target.slice(own.length)) && files.includes(target.slice(own.length))) return { keep: true, href: target };
+  if (/^#[\w\u4e00-\u9fff-]*$/.test(target)) return { keep: true, href: target };
+  return { keep: allowed(target, base), href: target };
+}
+
 /**
- * 報告的連結過濾（plan §七：就算分析員被資料裡的惡意文字騙了，也帶不出東西）。
+ * 報告的連結過濾（plan §七：就算分析員被資料裡的惡意文字騙了，也帶不出東西）。給 MCP 回傳的 markdown 用；
+ * 網頁另外在 markdown 解析後逐個節點再擋一次（web.tsx），兩層都要過。
  * - 圖片：只留這個案件自己的產出檔（相對檔名 → /files/<案件>/<檔名>），其餘整個拿掉。
- * - 連結：只留我們自己的網域與 591、臉書、GitHub；其餘留文字、拿掉網址。
- * - 裸網址、<http…>、原始 HTML：不在允許名單的網址換成「（連結已移除）」，HTML 角括號跳脫。
+ * - 連結：只留自己案件的檔案、頁內錨點、允許名單上的網域；其餘留文字、拿掉網址。
+ * - 收尾：任何還留著的 `](目標)`（巢狀括號、單引號標題等寫法）目標不合格就拆掉；裸網址不在名單就移除；HTML 角括號跳脫。
  */
 export function sanitizeReport(markdown: string, caseId: string, base: string, files: string[]): string {
-  const own = new Set(files);
-  let out = markdown.replace(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, (_m, alt: string, src: string) => {
-    const name = src.replace(/^\.\//, "");
-    if (safeFileName(name) && own.has(name)) return `![${alt}](${base}/files/${caseId}/${name})`;
-    return alt ? `（圖已移除：${alt}）` : "（圖已移除）";
+  const verdict = (href: string) => linkVerdict(href, caseId, base, files);
+  const first = (inner: string) => inner.trim().split(/\s+/)[0] ?? "";
+  let out = markdown.replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (_m, alt: string, inner: string) => {
+    const v = verdict(first(inner));
+    const ownFile = v.keep && v.href.startsWith(`${base}/files/${caseId}/`);
+    return ownFile ? `![${alt}](${v.href})` : alt ? `（圖已移除：${alt}）` : "（圖已移除）";
   });
-  out = out.replace(/(?<!!)\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, (_m, text: string, href: string) => {
-    const name = href.replace(/^\.\//, "");
-    if (safeFileName(name) && own.has(name)) return `[${text}](${base}/files/${caseId}/${name})`;
-    if (href.startsWith("#")) return `[${text}](${href})`;
-    return allowed(href, base) ? `[${text}](${href})` : text;
+  out = out.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (m, text: string, inner: string, offset: number, whole: string) => {
+    if (whole[offset - 1] === "!") return m;   // 上一步留下的自家圖片
+    const v = verdict(first(inner));
+    return v.keep ? `[${text}](${v.href})` : text;
   });
   // 參照式連結的定義行
-  out = out.replace(/^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(\s+.*)?$/gm, (m, href: string) => (allowed(href, base) ? m : ""));
-  out = out.replace(/\bhttps?:\/\/[^\s)>\]"']+/g, (url) => {
-    const kept = `${base}/files/${caseId}/`;
-    return url.startsWith(kept) || allowed(url, base) ? url : "（連結已移除）";
-  });
-  return out.replace(/<(?=[a-zA-Z/!])/g, "&lt;");
+  out = out.replace(/^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(\s+.*)?$/gm, (m, href: string) => (verdict(href).keep ? m : ""));
+  // 收尾一：還留著的連結語法，目標不合格就在 ]( 中間塞空白，讓它不再是連結
+  out = out.replace(/\]\(([^)\s]*)/g, (m, target: string) => (verdict(target).keep ? m : `] (${target}`));
+  // 收尾二：不在名單上的 http(s) 網址一律拿掉（含上一步拆開的）
+  out = out.replace(/\bhttps?:\/\/[^\s)>\]"']+/gi, (url) => (verdict(url).keep ? url : "（連結已移除）"));
+  return out.replace(/<(?=[a-zA-Z/!?])/g, "&lt;");
 }
 
 export interface ProgressNote { t: string; text: string }

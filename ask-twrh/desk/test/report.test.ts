@@ -106,3 +106,39 @@ describe("探索與定稿", () => {
     expect(report.indexOf("【這一輪的問題】")).toBeGreaterThan(report.indexOf("【工作紀錄結束】"));
   });
 });
+
+describe("連結過濾：繞過寫法", () => {
+  const cases: [string, string][] = [
+    ["單引號標題的 javascript", "[x](javascript:alert`1` 't')"],
+    ["括號標題", "[x](javascript:alert`1` (t))"],
+    ["沒有協定的外站圖", "![x](//evil.example/a.png 't')"],
+    ["沒有協定的外站連結", "[x](//evil.example/)"],
+    ["巢狀括號", "[a [b] c](https://evil.example/)"],
+    ["巢狀括號加 javascript", "[a [b] c](javascript:alert(1))"],
+    ["data 網址", "[x](data:text/html;base64,PHNjcmlwdD4=)"],
+    ["大寫協定", "[x](JAVASCRIPT:alert(1))"],
+    ["大寫 HTTP 裸網址", "見 HTTPS://evil.example/x"],
+    ["角括號目標", "[x](<javascript:alert(1)>)"],
+    ["參照式", "[x][r]\n\n[r]: javascript:alert(1)"],
+    ["圖片夾在連結裡", "[![a](https://evil.example/i.png)](https://evil.example/)"],
+    ["相對路徑連到別的案件", "[x](/files/q-other/report.md)"],
+    ["處理指令", "<?xml-stylesheet href='//evil.example'?>"],
+  ];
+  for (const [name, md] of cases) {
+    it(name, () => {
+      const out = clean(md);
+      expect(out).not.toMatch(/\]\((?!https:\/\/ask-twrh\.ddio\.io\/files\/q-abc\/|#)[^)]/);   // 沒有留下不合格的連結語法
+      expect(out.toLowerCase()).not.toContain("evil.example/i.png)");
+      expect(out).not.toMatch(/^\s*\[r\]:/m);
+      expect(out).not.toMatch(/<[a-zA-Z?!/]/);
+    });
+  }
+  it("合格的照樣留著，重複過濾結果不變", () => {
+    const md = "![圖](fig-1.png) [算法](method.md) [物件](https://rent.591.com.tw/1) [段落](#結論)";
+    const once = clean(md);
+    expect(once).toContain("![圖](https://ask-twrh.ddio.io/files/q-abc/fig-1.png)");
+    expect(once).toContain("[物件](https://rent.591.com.tw/1)");
+    expect(once).toContain("[段落](#結論)");
+    expect(clean(once)).toBe(once);
+  });
+});

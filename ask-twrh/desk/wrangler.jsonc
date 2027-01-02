@@ -22,6 +22,9 @@
     "SQL_PER_MINUTE": "10",
     "SQL_PER_DAY": "300",
     "MAX_RUNNING_PER_USER": "2",
+    // 分析花費的日上限（最近 24 小時）：每人、全站
+    "USER_DAILY_USD": "30",
+    "TOTAL_DAILY_USD": "100",
     "MAX_PHOTO_CALLS": "17",
     "REPO_URL": "https://github.com/g0v/tw-rental-house-data",
     // deploy.py apply 之後的三個 id（ask-twrh/analyst/.deployed.json），不是密鑰
