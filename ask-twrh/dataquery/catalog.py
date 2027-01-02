@@ -29,9 +29,19 @@ _NOT_EXCLUDED_591 = '''
          or author_key not in (select value from _excluded where kind = 'author_key'))'''
 
 
+# 同一間房的鍵：與公開資料集的「重複物件群組編碼」同一套規則（twrh-dataset/django/rental/dupkey.py，
+# 組件與序列化不能改）。座標或坪數缺就沒有鍵。放在表裡，去重複才能在 SQL 裡一句做完、不用把整批列抓回去算。
+_s = lambda col: f"coalesce(cast({col} as varchar), '')"
+DUP_KEY = ("case when rough_lat is null or rough_lng is null or floor_ping is null then null else substr(sha1("
+           + " || '|' || ".join([_s('top_region'), _s('sub_region'), _s('property_type'), _s('building_type'),
+                                 _s('floor'), _s('total_floor'), "printf('%.1f', floor_ping)",
+                                 _s('apt_feature_code'), "printf('%.4f', rough_lat)", "printf('%.4f', rough_lng)"])
+           + "), 1, 16) end as dup_key")
+
+
 def _snapshot_sql(root, full):
     drop = 'filename' if full else 'vendor_extra, filename'
-    return f'''select * exclude ({drop}),
+    return f'''select * exclude ({drop}), {DUP_KEY},
        regexp_extract(filename, '{DATE_RE}\\.parquet$', 1) as snapshot_date
   from read_parquet('{root}/snapshot/{VENDOR}/*.parquet', union_by_name = true, filename = true)
 {_NOT_EXCLUDED_591}'''
@@ -79,15 +89,16 @@ def _views(root, latest_file):
         ('snapshot', f'{root}/snapshot/{VENDOR}/*.parquet', _snapshot_sql(root, False),
          '591 每日快照：每天每戶一列（snapshot_date＝哪一天）。只含當天在架（deal_status=0）或當天有事件'
          '（關閉、成交）的物件；關閉後隔天就不再出現。跨日分析一定要帶 snapshot_date 條件，'
-         '否則同一戶會算很多次。關閉／成交當天那列保留最後已知的租金與格局。不含 vendor_extra。'),
+         '否則同一戶會算很多次。關閉／成交當天那列保留最後已知的租金與格局。不含 vendor_extra。'
+         'dup_key＝同一間房的鍵（多則刊登指向同一間房時相同；座標或坪數缺就是 null），去重複用它。'),
         ('snapshot_full', f'{root}/snapshot/{VENDOR}/*.parquet', _snapshot_sql(root, True),
          '同 snapshot，多一欄 vendor_extra（591 物件頁解析出來的整份原始內容，JSON 字串，很長；'
          '內含刊登者姓名與電話）。只有需要標題、說明全文或原始欄位時才用，而且要先用條件縮小列數。'),
         ('houses', latest_file,
-         f"select * from read_parquet('{latest_file}')\n{_NOT_EXCLUDED_591}" if latest_file else None,
+         f"select *, {DUP_KEY} from read_parquet('{latest_file}')\n{_NOT_EXCLUDED_591}" if latest_file else None,
          '591 總表：每戶一列＝這戶最後已知的狀態，含已關閉與已成交的物件（2026-09 起看過的全部）。'
          '「date」是最後一次有觀測的日期，first_seen_at／last_seen_at 是首次與最後一次出現在列表的時間。'
-         '算「曾經刊登過的物件」用這張，不要拿 snapshot 去重。'),
+         '算「曾經刊登過的物件」用這張，不要拿 snapshot 去重。dup_key 同 snapshot。'),
         ('deal_events', f'{root}/deals/{VENDOR}/*/*.parquet',
          f'''select * from read_parquet('{root}/deals/{VENDOR}/*/*.parquet', union_by_name = true)
   where vendor_house_id not in (select value from _excluded where kind = 'house_id')''',

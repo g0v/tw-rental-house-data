@@ -44,6 +44,17 @@
    - 所以「新上架多少」「成交多少」「多久租掉」這類數字，一定要說明有沒有排除重貼，最好兩種都算。
    - 判斷同一間房：縣市、鄉鎮市區、物件類型、建物類型、樓層、總樓層、坪數（小數一位）、格局編碼、約略座標（小數四位）都相同。
      同一位刊登者同時在架、租金不同的，當成不同間。這套規則偏保守：寧可少併，不把可能不同的房子併在一起。
+   - **這把鍵已經算好放在表裡**：`snapshot`、`houses` 的 `dup_key`（座標或坪數缺的是 null，各自算一間）。
+     去重複在 SQL 裡一句做完，**不要把整批原始列抓回來自己併**。例如某一天在架的整層住家、每間房留最便宜的一則：
+     ```sql
+     with t as (
+       select *, row_number() over (partition by coalesce(dup_key, vendor_house_id) order by monthly_price) rn
+       from snapshot where snapshot_date = '2027-01-01' and deal_status = 0 and property_type = 0)
+     select top_region, count(*) n, median(monthly_price) med,
+            quantile_cont(monthly_price, 0.25) p25, quantile_cont(monthly_price, 0.75) p75
+     from t where rn = 1 group by 1
+     ```
+     同一間房、不同刊登者開不同租金的情況要分開看時，把 `monthly_price` 加進 `partition by`。
    - 「成交」是刊登者自己標的，不等於真的租掉。
 2. **缺漏與斷點**：照第三節去讀 repo 裡的最新清單。分析期間只要碰到任何一項，就要在報告寫明，並判斷結論受不受影響。
 3. **欄位的新鮮度**：物件頁不是每天重抓（大約一週一次，新上架與有變動的優先）。租金每天從列表更新；

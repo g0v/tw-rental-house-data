@@ -100,6 +100,16 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.rows("select count(n_price_changes) from snapshot "
                                    "where snapshot_date = '2026-12-30'"), [[0]])
 
+    def test_dup_key_matches_published_rule(self):
+        # 與公開資料集的「重複物件群組編碼」同一把（twrh-dataset/django/rental/dupkey.py）：改了這裡，兩邊就對不起來
+        import hashlib
+        want = hashlib.sha1('17|1|0|1|3|5|10.2|a1b2|25.0331|121.5654'.encode()).hexdigest()[:16]
+        rows = self.rows("select vendor_house_id, dup_key from snapshot where snapshot_date = '2026-12-31' order by 1")
+        keys = {r[0]: r[1] for r in rows}
+        self.assertEqual(keys['h1'], want)
+        self.assertIsNone(keys['h2'])
+        self.assertGreaterEqual(self.rows("select count(dup_key) from houses")[0][0], 1)
+
     def test_houses_reads_newest_latest_file(self):
         self.assertEqual(self.rows('select vendor_house_id from houses order by 1'),
                          [['h1'], ['h2'], ['h3']])
