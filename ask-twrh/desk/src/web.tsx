@@ -29,7 +29,7 @@ const setCookie = (name: string, value: string, maxAge: number) =>
 const page = (c: C, title: string, body: unknown, status = 200) =>
   c.html(<Layout title={title} user={c.get("user")}>{body as never}</Layout>, status as 200, {
     "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
   });
 
 // 每個請求先認人：cookie → email → 帳本。user 是 null＝沒登入或不在名單內。
@@ -44,7 +44,9 @@ app.use("*", async (c, next) => {
     const hosts = [new URL(c.env.BASE_URL).host, new URL(c.req.url).host];
     let from = "";
     try { from = new URL(origin ?? "").host; } catch { /* 沒帶或不是網址 */ }
-    if (!from || !hosts.includes(from)) return c.text("來源不對", 403);
+    // 瀏覽器自己標的 Sec-Fetch-Site 偽造不了；有些情況（例如 Referrer-Policy: no-referrer）Origin 會是 null
+    const sameSite = c.req.header("Sec-Fetch-Site") === "same-origin";
+    if (!sameSite && (!from || !hosts.includes(from))) return c.text("來源不對", 403);
   }
   await next();
 });
