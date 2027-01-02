@@ -27,9 +27,11 @@ function summary(c: ledger.Case, base: string) {
   };
 }
 
-const HOW = "分析要幾分鐘到半小時。送出後用 status 查進度：分析員每一兩分鐘會寫一句新的進度，"
-  + "請每 60 到 90 秒查一次，把新出現的進度轉述給使用者，不要一次等好幾分鐘不出聲。"
-  + "狀態是「等你回答」時，用 reply 回答分析員的問題；「完成」後用 report 取報告。";
+const HOW = "分析要幾分鐘到半小時。"
+  + "【先做】開始等之前，先把「網頁」那個連結給使用者，告訴他那一頁會即時顯示進度紀錄、每 30 秒自動更新，完成時也會寄信通知。"
+  + "【等的時候】每 60 到 90 秒用 status 查一次；「進度紀錄」裡新出現的每一句，連同時間照原文列給使用者看（不要濃縮成一句，也不要只說還在跑）。"
+  + "不要一次等好幾分鐘不出聲。"
+  + "【結果】狀態是「等你回答」時，把分析員的問題原文轉給使用者，拿到回答後用 reply；「完成」後用 report 取報告。";
 
 /** 進度紀錄：每句帶台北時間。since 之後的才回（讓重複查詢只看到新的）。 */
 export function progressOf(c: ledger.Case): { 時間: string; 進度: string }[] {
@@ -79,7 +81,7 @@ export function createServer(env: Env) {
     server.registerTool("status", {
       description: "查一個案件的進度：目前階段（事前評估、查資料與計算、盲點檢查、寫報告）、分析員沿路寫的進度紀錄、已花的時間與費用；"
         + "或結果：等你回答（附分析員的問題）、完成、做不出來、範圍外、已中止、超過上限。"
-        + "分析中請每 60 到 90 秒查一次，把新的進度轉述給使用者。",
+        + "分析中請每 60 到 90 秒查一次，把新出現的進度句連同時間照原文列給使用者。",
       inputSchema: z.object({ case_id: z.string().describe("ask 回傳的案件編號") }),
     }, guard(async ({ case_id }: { case_id: string }) => {
       const user = await me();
@@ -87,7 +89,7 @@ export function createServer(env: Env) {
       if (c.status === "running") c = await analyst.sync(env, c);
       const out: Record<string, unknown> = summary(c, env.BASE_URL);
       out["進度紀錄"] = progressOf(c);
-      if (c.status === "running") out["說明"] = "還在分析。60 到 90 秒後再查一次，把新的進度告訴使用者。";
+      if (c.status === "running") out["說明"] = "還在分析。把「進度紀錄」裡上次之後新出現的每一句，連同時間照原文列給使用者，60 到 90 秒後再查一次。使用者也可以開「網頁」的連結看即時進度。";
       if (c.status === "waiting") out["分析員的問題"] = await lastMessage(env, c) ?? c.status_line;
       return text(JSON.stringify(out, null, 1));
     }));
