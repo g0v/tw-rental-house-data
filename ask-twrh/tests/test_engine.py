@@ -27,6 +27,29 @@ class EngineTest(unittest.TestCase):
 
     # ---- 資料表 ----
 
+    def test_freshness_marks_newest_snapshot_final_when_latest_caught_up(self):
+        fresh = self.engine.describe()['freshness']
+        self.assertEqual(fresh['snapshot'], {
+            'newest_date': '2026-12-31', 'complete_through': '2026-12-31', 'provisional_date': None})
+        self.assertEqual(fresh['houses'], {'through': '2026-12-31'})
+        self.assertEqual(fresh['fb_posts'], {'newest_pack': '2026-12-31'})
+        self.assertEqual(fresh['fb_extract'], {'newest_pack': '2026-12-31'})
+
+    def test_freshness_marks_provisional_day(self):
+        # 當天的暫定快照出現了、總表還停在前一天：不用重開引擎也要看得到
+        path = os.path.join(self.root, 'snapshot/591/2027-01-01.parquet')
+        with open(os.path.join(self.root, 'snapshot/591/2026-12-31.parquet'), 'rb') as src:
+            data = src.read()
+        with open(path, 'wb') as dst:
+            dst.write(data)
+        try:
+            fresh = self.engine.freshness()
+            self.assertEqual(fresh['snapshot'], {
+                'newest_date': '2027-01-01', 'complete_through': '2026-12-31',
+                'provisional_date': '2027-01-01'})
+        finally:
+            os.remove(path)
+
     def test_tables_listed(self):
         names = {t['name'] for t in self.engine.describe()['tables']}
         self.assertLessEqual({'snapshot', 'snapshot_full', 'houses', 'deal_events', 'fb_extract',

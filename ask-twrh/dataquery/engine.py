@@ -103,6 +103,8 @@ class Engine:
         latest = con.execute(
             'select max(file) from glob(?)',
             [f'{self.root}/latest/{catalog.VENDOR}/daily/*.parquet']).fetchone()[0]
+        self.latest_file = latest
+        self.opened_at = time.monotonic()
         for name, pattern, sql, doc in catalog.views(self.root, latest):
             if sql is None or not has(pattern):
                 self.missing[name] = '資料不存在'
@@ -179,11 +181,42 @@ class Engine:
         finally:
             cur.close()
 
+    def _newest(self, pattern, depth):
+        '''符合 pattern 的檔案裡最新的日期（檔名或倒數第 depth 層目錄名的前 10 個字）。'''
+        row = self.lookup(
+            "select max(substr(split_part(file, '/', -?), 1, 10)) from glob(?)", [depth, pattern])
+        return row[0] if row else None
+
+    def freshness(self):
+        '''各資料現在到哪一天（每次現查，不用開機時的快取）。
+
+        總表(D) 是由 D 的定稿快照摺出來的，所以快照最新日期比總表新＝那一天還是暫定的
+        （沒有當天白天補抓的刊登、成交沒補齊，隔天凌晨重做）。
+        '''
+        v = catalog.VENDOR
+        snap = self._newest(f'{self.root}/snapshot/{v}/*.parquet', 1)
+        final = self._newest(f'{self.root}/latest/{v}/daily/*.parquet', 1)
+        bound = self.latest_file.rsplit('/', 1)[-1][:10] if self.latest_file else None
+        out = {
+            'snapshot': {
+                'newest_date': snap,
+                'complete_through': final if snap and final and final <= snap else None,
+                'provisional_date': snap if snap and (not final or snap > final) else None,
+            },
+            'houses': {'through': bound},
+            'fb_posts': {'newest_pack': self._newest(f'{self.root}/fbrental/posts/*/heat.parquet', 2)},
+            'fb_extract': {'newest_pack': self._newest(f'{self.root}/fbrental/extract/*/posts.jsonl', 2)},
+            'note': ('snapshot 的 provisional_date 那一天是暫定的：缺當天白天補抓的新刊登，成交也還沒補齊；'
+                     '要完整的一天請用 complete_through。houses 只到 through 那一天。'
+                     '報告要寫明資料到哪一天。'),
+        }
+        return out
+
     def describe(self, table=None):
         '''不給表名＝列出所有表與說明；給表名＝這張表的欄位與型別。'''
         if table is None:
             return {'tables': [{'name': n, 'about': d} for n, d in self.tables.items()],
-                    'unavailable': self.missing}
+                    'unavailable': self.missing, 'freshness': self.freshness()}
         if table not in self.tables:
             raise QueryError(f'沒有這張表：{table}')
         cols = self.con.execute(f'describe {table}').fetchall()

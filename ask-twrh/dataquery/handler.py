@@ -11,15 +11,20 @@ import base64
 import hmac
 import json
 import os
+import time
 
 from . import mcp
 from .engine import Engine
 
 _engine = None
+MAX_ENGINE_AGE = 900   # 秒
 
 
 def get_engine():
     global _engine
+    # houses 綁的是開機當下最新的總表檔；暖機的容器活得久，過一陣子就重開一次才接得到新的一天
+    if _engine is not None and time.monotonic() - _engine.opened_at > MAX_ENGINE_AGE:
+        _engine = None
     if _engine is None:
         _engine = Engine(
             os.environ['ASK_TWRH_ROOT'],
