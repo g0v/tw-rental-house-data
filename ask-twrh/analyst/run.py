@@ -76,7 +76,8 @@ def main():
     api = deploy.client()
     os.makedirs(args.out, exist_ok=True)
     started = time.time()
-    message = {'type': 'user.message', 'content': [{'type': 'text', 'text': args.question}]}
+    text = args.question if args.session else f'【上限 US${args.budget:g}】\n{args.question}'
+    message = {'type': 'user.message', 'content': [{'type': 'text', 'text': text}]}
     seen = set()
     if args.session:
         session_id = args.session
