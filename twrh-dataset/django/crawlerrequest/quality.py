@@ -135,6 +135,10 @@ def run_check(check, manifest, date_str, defaults, base_dir=None):
             diff = abs(value - ref)
             desc = '絕對差 {:.3f}'.format(diff)
         if diff > tolerance:
+            if check.get('direction') == 'down' and value > ref:
+                # 只看往下掉：往上不是壞掉的訊號（稀疏欄位基數小，波動大），記下來不亮燈
+                return result(True, '{} = {} 高於近 {} 份中位數 {}（{}；只看往下掉，不亮燈）'.format(
+                    metric, value, len(values), ref, desc))
             return result(False, '{} = {} vs 近 {} 份中位數 {}（{} > {}）'.format(
                 metric, value, len(values), ref, desc, tolerance))
 
