@@ -75,7 +75,7 @@ Apply 後仍需人工做的事：
    跑 terraform 的身分要有這個函式的 Lambda 權限：`twrh-agent` 的內嵌政策 `ask-dataquery-lambda`
    （`lambda:*`，只限 `twrh-ask-dataquery` 這一個函式；2027-01-02 手動加的，不在 terraform 裡。剛加完要等幾分鐘才生效）。
    之後日常 apply 都要帶這個 var（或寫進 `terraform.tfvars`），不然會把 Lambda 砍掉。
-5. 公開網址的第二條放行不在 terraform 裡（要 AWS provider 6）：`AWS_PROFILE=twrh poetry run python devop/aws/ask-twrh-url-permission.py`。
+5. 公開網址要兩條放行，第一條建網址時自動帶上，第二條不在 terraform 裡（要 AWS provider 6）：`AWS_PROFILE=twrh poetry run python devop/aws/ask-twrh-url-permission.py`。
    沒跑這一步，網址一律回 403（還沒進到程式）。函式重建後要重跑。
 
 排除名單（當事人要求刪除）：`s3://twrh-w2/ask-twrh/exclusions.csv`，欄位 `kind,value,added_on,note`，
