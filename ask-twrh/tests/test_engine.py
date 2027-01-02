@@ -50,6 +50,36 @@ class EngineTest(unittest.TestCase):
         finally:
             os.remove(path)
 
+    def test_only_catalog_tables_can_be_read(self):
+        raw = f"{self.root}/snapshot/591/2026-12-31.parquet"
+        for sql in (
+                f"select * from read_parquet('{raw}')",
+                f"select * from '{raw}'",
+                f"select * from parquet_scan('{raw}')",
+                f"select * from glob('{self.root}/**')",
+                f"select * from read_text('{raw}')",
+                "select * from query('select 1')",
+                "select * from duckdb_views()",
+                "select * from _excluded",
+                "select * from main.snapshot",
+                "select * from information_schema.tables",
+                f"with a as (select * from read_csv('{self.root}/ask-twrh/exclusions.csv')) select * from a",
+                f"select (select count(*) from read_parquet('{raw}'))",
+                f"explain select * from read_parquet('{raw}')",
+                f"explain analyze select * from '{raw}'"):
+            with self.assertRaises(QueryError, msg=sql):
+                self.engine.run(sql)
+
+    def test_ordinary_queries_still_work(self):
+        for sql in (
+                "with a as (select vendor_house_id from snapshot) select count(*) from a",
+                "select u from (select unnest([1, 2, 3]) as u)",
+                "select * from range(3)",
+                "select count(*) from snapshot s join code_city c on true",
+                "select * from unnest([1, 2]) t(x)",
+                "explain select count(*) from houses"):
+            self.engine.run(sql)
+
     def test_tables_listed(self):
         names = {t['name'] for t in self.engine.describe()['tables']}
         self.assertLessEqual({'snapshot', 'snapshot_full', 'houses', 'deal_events', 'fb_extract',
@@ -177,6 +207,40 @@ class MissingDataTest(unittest.TestCase):
             self.assertEqual(engine.describe()['tables'], [])
             self.assertIn('snapshot', engine.describe()['unavailable'])
             self.assertEqual(engine.run('select 1')['rows'], [[1]])
+
+
+
+class ReviewProfileTest(unittest.TestCase):
+    '''盲點檢查員的入口：看不到自由文字。'''
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, 'w2')
+        os.makedirs(cls.root)
+        codes = fixtures.build(cls.root)
+        cls.engine = Engine(cls.root, codes, timeout=2, profile='review').open()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_text_tables_are_not_there(self):
+        names = {t['name'] for t in self.engine.describe()['tables']}
+        self.assertTrue({'snapshot', 'houses', 'fb_extract', 'fb_heat'} <= names)
+        for hidden in ('snapshot_full', 'fb_posts', 'fb_posts_full'):
+            self.assertNotIn(hidden, names)
+            with self.assertRaises(QueryError):
+                self.engine.run(f'select * from {hidden}')
+
+    def test_text_columns_are_dropped(self):
+        cols = {c['name'] for c in self.engine.describe('fb_heat')['columns']}
+        self.assertFalse({'text_if_changed', 'comment_directions', 'extra'} & cols)
+        self.assertNotIn('vendor_extra', {c['name'] for c in self.engine.describe('snapshot')['columns']})
+
+    def test_cannot_reach_the_files_directly(self):
+        with self.assertRaises(QueryError):
+            self.engine.run(f"select text from read_parquet('{self.root}/fbrental/posts/*/raw.parquet')")
 
 
 if __name__ == '__main__':

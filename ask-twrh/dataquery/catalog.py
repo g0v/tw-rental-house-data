@@ -51,8 +51,30 @@ def _fb_posts_sql(root, full):
 {_NOT_EXCLUDED_FB}"""
 
 
-def views(root, latest_file):
+# 盲點檢查員的入口（profile='review'）：看不到自由文字——不給原文表與 *_full，fb_heat 拿掉文字欄。
+# 它只核對數字與結構化欄位，讀不到想影響結論的文字，才能當分析員之後的第二道防線。
+REVIEW_TABLES = {'snapshot', 'houses', 'deal_events', 'fb_extract', 'fb_heat'}
+REVIEW_DROP = {'fb_heat': ('text_if_changed', 'comment_directions', 'extra')}
+
+
+def views(root, latest_file, profile='analyst'):
     '''[(表名, glob 或檔案——用來判斷資料在不在, SQL, 說明)]。'''
+    out = _views(root, latest_file)
+    if profile != 'review':
+        return out
+    kept = []
+    for name, pattern, sql, doc in out:
+        if name not in REVIEW_TABLES:
+            continue
+        if sql and name in REVIEW_DROP:
+            hidden = ', '.join(f"'{c}'" for c in REVIEW_DROP[name])   # 舊包沒有某欄也不會出錯
+            sql = f'select columns(c -> c not in ({hidden})) from (\n{sql}\n)'
+            doc += '（這個入口不含文字欄。）'
+        kept.append((name, pattern, sql, doc.replace('不含 vendor_extra。', '')))
+    return kept
+
+
+def _views(root, latest_file):
     return [
         ('snapshot', f'{root}/snapshot/{VENDOR}/*.parquet', _snapshot_sql(root, False),
          '591 每日快照：每天每戶一列（snapshot_date＝哪一天）。只含當天在架（deal_status=0）或當天有事件'

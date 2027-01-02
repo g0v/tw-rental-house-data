@@ -9,6 +9,8 @@
 import datetime
 import decimal
 import threading
+import json
+import re
 import time
 import zoneinfo
 
@@ -18,6 +20,8 @@ from . import catalog
 
 TAIPEI = zoneinfo.ZoneInfo('Asia/Taipei')
 ALLOWED_STATEMENTS = {duckdb.StatementType.SELECT, duckdb.StatementType.EXPLAIN}
+TABLE_FUNCTIONS = {'unnest', 'range', 'generate_series'}   # 不讀檔、不跑別的 SQL 的
+EXPLAIN_RE = re.compile(r'^\s*explain(\s+analyze)?\s+', re.I)
 
 
 class QueryError(Exception):
@@ -49,8 +53,9 @@ def _plain(value, max_cell):
 class Engine:
     def __init__(self, root, codes_dir, *, s3_region=None, max_rows=200, hard_max_rows=2000,
                  timeout=60, max_cell=4000, max_chars=80000, memory_limit='2GB', threads=2,
-                 extension_dir=None, scratch_dir=None):
+                 extension_dir=None, scratch_dir=None, profile='analyst'):
         self.root = root.rstrip('/')
+        self.profile = profile
         self.codes_dir = codes_dir
         self.s3_region = s3_region
         self.max_rows = max_rows
@@ -105,7 +110,7 @@ class Engine:
             [f'{self.root}/latest/{catalog.VENDOR}/daily/*.parquet']).fetchone()[0]
         self.latest_file = latest
         self.opened_at = time.monotonic()
-        for name, pattern, sql, doc in catalog.views(self.root, latest):
+        for name, pattern, sql, doc in catalog.views(self.root, latest, self.profile):
             if sql is None or not has(pattern):
                 self.missing[name] = '資料不存在'
                 continue
@@ -127,7 +132,52 @@ class Engine:
             raise QueryError('一次只能跑一句 SQL。')
         if statements[0].type not in ALLOWED_STATEMENTS:
             raise QueryError('只能跑 SELECT（或 EXPLAIN）。')
+        self._check_sources(sql)
         return statements[0]
+
+    def _check_sources(self, sql):
+        '''只能查目錄裡的表。
+
+        資料位置本身在允許的目錄裡（view 要讀），所以光靠鎖目錄擋不住
+        read_parquet('…/raw.parquet') 或 from '…parquet' 這種直接讀檔——那會繞過排除名單、
+        拿到預設表刻意不給的欄位。這裡把查詢解析成語法樹，逐一核對資料來源。
+        '''
+        body = EXPLAIN_RE.sub('', sql, count=1)
+        tree = json.loads(self.lookup('select json_serialize_sql(?)', [body])[0])
+        if tree.get('error'):
+            raise QueryError(f"這句 SQL 沒辦法檢查資料來源：{tree.get('error_message', '')}")
+        ctes = set()
+
+        def collect(node):
+            if isinstance(node, dict):
+                for entry in (node.get('cte_map') or {}).get('map') or []:
+                    ctes.add(str(entry.get('key', '')).lower())
+                for value in node.values():
+                    collect(value)
+            elif isinstance(node, list):
+                for value in node:
+                    collect(value)
+
+        def check(node):
+            if isinstance(node, dict):
+                kind = node.get('type')
+                if kind == 'TABLE_FUNCTION':
+                    name = str((node.get('function') or {}).get('function_name', '')).lower()
+                    if name not in TABLE_FUNCTIONS:
+                        raise QueryError(f'不能用 {name}()：只能查 describe 列出的資料表。')
+                elif kind == 'BASE_TABLE':
+                    name = str(node.get('table_name', ''))
+                    if node.get('schema_name') or node.get('catalog_name') or (
+                            name.lower() not in ctes and name not in self.tables):
+                        raise QueryError(f'沒有這張表：{name}（只能查 describe 列出的資料表）。')
+                for value in node.values():
+                    check(value)
+            elif isinstance(node, list):
+                for value in node:
+                    check(value)
+
+        collect(tree)
+        check(tree)
 
     def run(self, sql, max_rows=None):
         '''回 {columns, rows, row_count, truncated, elapsed_ms}。'''
