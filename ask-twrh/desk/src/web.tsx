@@ -10,7 +10,7 @@ import { googleAuthorizeUrl, googleEmail } from "./google";
 import * as ledger from "./ledger";
 import { sendMail } from "./mailer";
 import { welcomeMail } from "./mailtext";
-import { lastMessage, reportOf } from "./mcp";
+import { lastMessage, progressOf, reportOf } from "./mcp";
 import { CaseTable, Layout, TermsBody, usd, when } from "./pages";
 import { STATUS_LABEL, safeFileName } from "./report";
 import { cookie, randomToken, sign, verify } from "./session";
@@ -220,7 +220,11 @@ app.get("/cases/:id", async (c) => {
     <p><span class="status">{STATUS_LABEL[found.status]}</span>　{found.status_line}</p>
     <p class="meta">花費 {usd(found.cost_cents)}（上限 {usd(found.budget_cents)}）{found.finished_at ? `　${when(found.finished_at)} 結束` : ""}
       {found.human_confirmed ? "　已由維護者確認" : ""}</p>
-    {found.status === "running" ? <p class="note">分析要幾分鐘到半小時，重新整理這一頁可以看最新進度。</p> : null}
+    {found.status === "running" ? <p class="note">目前階段：<strong>{found.stage ?? "已送出"}</strong>（事前評估 → 查資料與計算 → 盲點檢查 → 寫報告）。
+      已查詢 {found.n_queries ?? 0} 次。分析要幾分鐘到半小時，這一頁每 30 秒自動更新。</p> : null}
+    {progressOf(found).length ? <><h2>進度紀錄</h2>
+      <table><tbody>{progressOf(found).map((n) => <tr><td style="white-space:nowrap">{n.時間}</td><td>{n.進度}</td></tr>)}</tbody></table></> : null}
+    {found.status === "running" ? raw('<script>setTimeout(function(){location.reload()},30000)</script>') : null}
     {question ? <><h2>分析員的問題</h2><div class="report">{raw(marked.parse(question) as string)}</div>
       <p class="meta">請回到你的 AI 助理，用「回覆案件 {found.id}」回答。</p></> : null}
     {report ? <><h2>報告</h2><div class="report">{raw(marked.parse(report) as string)}</div></> : null}

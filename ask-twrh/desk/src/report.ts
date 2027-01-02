@@ -70,3 +70,29 @@ export function sanitizeReport(markdown: string, caseId: string, base: string, f
   });
   return out.replace(/<(?=[a-zA-Z/!])/g, "&lt;");
 }
+
+export interface ProgressNote { t: string; text: string }
+type Ev = { type: string; name?: string; processed_at?: string; content?: { type?: string; text?: string }[]; input?: unknown };
+
+/** 分析員沿路寫的進度句（每則訊息的第一行），最多留最後 40 句。 */
+export function progressNotes(events: Ev[]): ProgressNote[] {
+  const notes: ProgressNote[] = [];
+  for (const e of events) {
+    if (e.type !== "agent.message") continue;
+    const text = firstLine((e.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n"), 200);
+    if (text) notes.push({ t: e.processed_at ?? "", text });
+  }
+  return notes.slice(-40);
+}
+
+/** 從事件推目前階段：事前評估 → 查資料與計算 → 盲點檢查 → 寫報告。只看最後一次提問之後的事件。 */
+export function stageOf(events: Ev[]): string {
+  let start = 0;
+  events.forEach((e, i) => { if (e.type === "user.message") start = i; });
+  const turn = events.slice(start);
+  const wroteReport = turn.some((e) => e.type === "agent.tool_use" && JSON.stringify(e.input ?? "").includes("report.md"));
+  if (wroteReport) return "寫報告";
+  if (turn.some((e) => e.type === "session.thread_created")) return "盲點檢查";
+  const queries = turn.filter((e) => e.type === "agent.mcp_tool_use" && (e.name === "query" || e.name === "photos")).length;
+  return queries >= 3 ? "查資料與計算" : "事前評估";
+}

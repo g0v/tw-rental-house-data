@@ -4,7 +4,7 @@ import type { Env } from "./env";
 import { type Case, claimNotify, getCase, insertCase, newCaseId, updateCase, now } from "./ledger";
 import { sendMail } from "./mailer";
 import { caseMail } from "./mailtext";
-import { type CaseStatus, firstLine, safeFileName, statusFromMessage } from "./report";
+import { type CaseStatus, firstLine, progressNotes, safeFileName, stageOf, statusFromMessage } from "./report";
 
 const BETA = "managed-agents-2026-04-01";
 const FINAL: CaseStatus[] = ["done", "cannot", "out_of_scope", "aborted", "over_budget", "cancelled", "error"];
@@ -90,6 +90,8 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
     cache_write_tokens: (usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) + (usage.cache_creation?.ephemeral_1h_input_tokens ?? 0),
     n_queries: events.filter((e) => e.type === "agent.mcp_tool_use" && e.name === "query").length,
     n_photos: photos,
+    stage: stageOf(events as never),
+    progress: JSON.stringify(progressNotes(events as never)),
   };
 
   // 看照片的上限由窗口數工具呼叫次數來管（資料查詢不知道案件）：超過就叫停
