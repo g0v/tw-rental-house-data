@@ -304,8 +304,24 @@ def read_parsed_rows_lean(vendor_short, date_str, store, bucket=None):
     '''同 read_parsed_rows，但 vendor_extra 走 store（見 ExtraStore）。'''
     rows = []
     for path in partition_files('parsed', vendor_short, date_str, bucket):
-        rows.extend(_lean_rows(path, store))
+        part = _lean_rows(path, store)
+        _fix_balcony(path, part)
+        rows.extend(part)
     return rows
+
+
+def _fix_balcony(path, rows):
+    '''2026-12-28 事件（rental/balconyfix.py）：陽台數被舊版套件讀成 0 的 detail 列，從原文訂正。
+    這裡 vendor_extra 已經換成代號，fold 看不到原文，所以在讀檔時做；只有有候選列的檔才多讀一次那一欄。'''
+    from rental import balconyfix
+    import pyarrow.parquet as pq
+    todo = [i for i, row in enumerate(rows)
+            if row.get('vendor_extra') is not None and balconyfix.candidate(row)]
+    if not todo:
+        return
+    texts = pq.read_table(path, columns=['vendor_extra']).column('vendor_extra')
+    for i in todo:
+        rows[i].update(balconyfix.correct({**rows[i], 'vendor_extra': texts[i].as_py()}))
 
 # ---- S3c 總表 ------------------------------------------------------------------
 
