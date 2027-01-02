@@ -1,46 +1,96 @@
-/** 和分析員（Anthropic Managed Agents）往來：開案件、送追問、中止、把進度與產出同步回帳本與 R2。 */
+/**
+ * 和分析員（Anthropic Managed Agents）往來。一個案件分很多輪，每一輪是一場新的 session，只帶「案件筆記」過去
+ * （context 不隨案件變長；停下來等人超過五分鐘也不用重付整段 context）。例外：分析員反問（等你回答）時，
+ * 使用者的回答送回同一場 session。
+ *
+ * R2 佈局：cases/<id>/notes.md（最新的筆記）、cases/<id>/files/<檔名>（產出檔，後面的輪蓋前面的）、
+ * cases/<id>/r<n>/{events.json, answer.md, method.md}（每一輪的對話紀錄、最後的回答、工作紀錄）。
+ */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Env } from "./env";
-import { type Case, claimNotify, getCase, insertCase, newCaseId, updateCase, now } from "./ledger";
+import {
+  type Case, claimNotify, getCase, insertCase, insertRound, listRounds, newCaseId, now, updateCase, updateRound,
+} from "./ledger";
 import { sendMail } from "./mailer";
 import { caseMail } from "./mailtext";
-import { type CaseStatus, firstLine, progressNotes, safeFileName, stageOf, statusFromMessage } from "./report";
+import {
+  type CaseStatus, type RoundKind, firstLine, progressNotes, safeFileName, seedMessage, stageOf, statusFromMessage, stripMarker,
+} from "./report";
 
 const BETA = "managed-agents-2026-04-01";
-const FINAL: CaseStatus[] = ["done", "cannot", "out_of_scope", "aborted", "over_budget", "cancelled", "error"];
-export const isFinal = (status: CaseStatus) => FINAL.includes(status);
+/** 只存在各輪自己的位置、不當成案件產出檔給使用者的檔名。 */
+const INTERNAL = new Set(["notes.md", "method.md"]);
+/** 剩下的額度低於這個數字就不再開新的一輪。 */
+export const MIN_ROUND_CENTS = 50;
+const MAX_METHOD_CHARS = 200_000;
 
 const client = (env: Env) => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 const userMessage = (text: string) => ({ type: "user.message" as const, content: [{ type: "text" as const, text }] });
 
 export const budgetCents = (env: Env) => Math.round(Number(env.CASE_BUDGET_USD || "8") * 100);
+export const remainingCents = (c: Case) => c.budget_cents - (c.cost_cents ?? c.spent_cents ?? 0);
 
-export async function openCase(env: Env, email: string, question: string): Promise<Case> {
-  const id = newCaseId();
-  const cents = budgetCents(env);
-  await insertCase(env, { id, email, question, budget_cents: cents });
+async function r2Text(env: Env, key: string): Promise<string | null> {
+  const object = await env.FILES.get(key);
+  return object ? object.text() : null;
+}
+
+/** 開這個案件的下一輪（c.round 已經是新的輪次）。失敗時把案件標成出錯。 */
+async function startRound(env: Env, c: Case, kind: RoundKind, question: string): Promise<void> {
+  const left = c.budget_cents - c.spent_cents;
   try {
+    const notes = await r2Text(env, `cases/${c.id}/notes.md`);
+    let methods = "";
+    if (kind === "report") {
+      for (let n = 1; n < c.round; n++) {
+        const method = await r2Text(env, `cases/${c.id}/r${n}/method.md`);
+        if (method) methods += `\n\n### 第 ${n} 輪\n${method}`;
+      }
+      if (methods.length > MAX_METHOD_CHARS) methods = "（較早的紀錄因長度省略）\n" + methods.slice(-MAX_METHOD_CHARS);
+    }
     const session = await client(env).beta.sessions.create({
       agent: env.ANALYST_AGENT_ID,
       environment_id: env.ENVIRONMENT_ID,
       vault_ids: [env.VAULT_ID],
       // 金額單位是美分
-      budget: { type: "limit", max_list_cost: { amount: String(cents), currency: "USD" } },
+      budget: { type: "limit", max_list_cost: { amount: String(left), currency: "USD" } },
       resources: [{ type: "github_repository", url: env.REPO_URL, mount_path: "/repo" }],   // 實際落在 /workspace/repo
-      title: question.slice(0, 80),
-      metadata: { case_id: id },
-      initial_events: [userMessage(`【上限 US$${cents / 100}】\n${question}`)],
+      title: `${c.id} r${c.round} ${question.slice(0, 60)}`,
+      metadata: { case_id: c.id, round: String(c.round), kind },
+      initial_events: [userMessage(seedMessage({ budgetCents: left, kind, notes, methods, question }))],
     } as Anthropic.Beta.SessionCreateParams);
-    await updateCase(env, id, { session_id: session.id, agent_version: String((session.agent as { version?: unknown }).version ?? "") });
+    await updateCase(env, c.id, { session_id: session.id, agent_version: String((session.agent as { version?: unknown }).version ?? "") });
+    await updateRound(env, c.id, c.round, { session_id: session.id });
   } catch (error) {
-    await updateCase(env, id, { status: "error", status_line: "開案件失敗：" + firstLine(String(error), 120), finished_at: now() });
+    const line = "開始分析失敗：" + firstLine(String(error), 120);
+    await updateCase(env, c.id, { status: "error", status_line: line, finished_at: now() });
+    await updateRound(env, c.id, c.round, { status: "error", finished_at: now() });
   }
+}
+
+export async function openCase(env: Env, email: string, question: string, kind: RoundKind): Promise<Case> {
+  const id = newCaseId();
+  await insertCase(env, { id, email, question, budget_cents: budgetCents(env), mode: kind });
+  await insertRound(env, { case_id: id, n: 1, kind, question });
+  await startRound(env, (await getCase(env, id))!, kind, question);
   return (await getCase(env, id))!;
 }
 
-export async function followUp(env: Env, c: Case, text: string): Promise<void> {
-  await client(env).beta.sessions.events.send(c.session_id!, { events: [userMessage(text)] });
-  await updateCase(env, c.id, { status: "running", status_line: "收到回覆，分析中", finished_at: null, n_followups: c.n_followups + 1 });
+/** 案件停著的時候使用者說了話：分析員在等回答 → 送回同一場；其餘 → 開新的一輪。 */
+export async function nextRound(env: Env, c: Case, text: string, kind: RoundKind): Promise<Case> {
+  if (c.status === "waiting" && c.session_id) {
+    await client(env).beta.sessions.events.send(c.session_id, { events: [userMessage(text)] });
+    await updateCase(env, c.id, { status: "running", status_line: "收到回覆，分析中", finished_at: null, n_followups: c.n_followups + 1 });
+    return (await getCase(env, c.id))!;
+  }
+  const round = c.round + 1;
+  await updateCase(env, c.id, {
+    status: "running", status_line: "已送出", finished_at: null, stop_reason: null, session_id: null,
+    mode: kind, round, spent_cents: c.cost_cents ?? c.spent_cents, n_followups: c.n_followups + 1, stage: null, progress: null,
+  });
+  await insertRound(env, { case_id: c.id, n: round, kind, question: text });
+  await startRound(env, (await getCase(env, c.id))!, kind, text);
+  return (await getCase(env, c.id))!;
 }
 
 export async function cancel(env: Env, c: Case): Promise<void> {
@@ -61,8 +111,8 @@ function textOf(event: AnyEvent): string {
 }
 
 /**
- * 讀 session 的現況寫回帳本。執行中：更新進度句與花費；停下來：判定狀態，並把對話紀錄與產出檔複製到 R2
- * （Anthropic 那邊的案件會刪，我們這份永久保存）。keepStatus＝已取消的案件只收紀錄、不改狀態。
+ * 讀目前這一輪 session 的現況寫回帳本。執行中：更新進度與花費；停下來：判定狀態，把對話紀錄、回答、筆記與產出檔
+ * 複製到 R2（Anthropic 那邊的會刪，我們這份永久保存）。keepStatus＝已取消的案件只收紀錄、不改狀態。
  */
 export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case> {
   if (!c.session_id) return c;
@@ -80,9 +130,11 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
   const stopReason = stopped ? ((idle?.stop_reason as { type?: string } | undefined)?.type ?? null) : null;
   const usage = session.usage ?? {};
   const photos = events.filter((e) => e.type === "agent.mcp_tool_use" && e.name === "photos").length;
+  const roundCost = usage.list_cost ? Number(usage.list_cost.amount) : 0;
 
+  // 花費是整個案件累計；token 與次數只記目前這一輪（各輪的完整紀錄在 R2）
   const fields: Partial<Case> = {
-    cost_cents: usage.list_cost ? Number(usage.list_cost.amount) : c.cost_cents,
+    cost_cents: c.spent_cents + roundCost,
     active_seconds: usage.active_seconds ?? null,
     input_tokens: usage.input_tokens ?? null,
     output_tokens: usage.output_tokens ?? null,
@@ -90,7 +142,7 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
     cache_write_tokens: (usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) + (usage.cache_creation?.ephemeral_1h_input_tokens ?? 0),
     n_queries: events.filter((e) => e.type === "agent.mcp_tool_use" && e.name === "query").length,
     n_photos: photos,
-    stage: stageOf(events as never),
+    stage: stageOf(events as never, c.mode),
     progress: JSON.stringify(progressNotes(events as never)),
   };
 
@@ -104,28 +156,40 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
   }
 
   if (stopped || keepStatus || session.status === "terminated") {
+    let status: CaseStatus = c.status;
     if (!keepStatus) {
-      fields.status = session.status === "terminated" && !last ? "error" : statusFromMessage(last, stopReason);
-      fields.status_line = firstLine(last) || (stopReason === "budget_reached" ? "花費到達上限，分析員被停下來" : "");
+      status = session.status === "terminated" && !last ? "error" : statusFromMessage(last, stopReason);
+      fields.status = status;
+      fields.status_line = firstLine(stripMarker(last ?? "")) || (stopReason === "budget_reached" ? "花費到達上限，分析員被停下來" : "");
       fields.stop_reason = stopReason;
       fields.finished_at = now();
     }
-    await env.FILES.put(`cases/${c.id}/events.json`, JSON.stringify(events), { httpMetadata: { contentType: "application/json" } });
-    const names: string[] = [];
+    const base = `cases/${c.id}/r${c.round}`;
+    await env.FILES.put(`${base}/events.json`, JSON.stringify(events), { httpMetadata: { contentType: "application/json" } });
+    if (last) await env.FILES.put(`${base}/answer.md`, stripMarker(last));
+    const names = new Set(filesOf(c));
+    let seen = 0;
     for await (const file of api.beta.files.list({ scope_id: c.session_id, betas: [BETA] })) {
       const name = (file.filename ?? "").split("/").pop() ?? "";
-      if (!safeFileName(name) || names.includes(name) || names.length >= 60) continue;
-      const response = await api.beta.files.download(file.id, { betas: [BETA] });
-      await env.FILES.put(`cases/${c.id}/files/${name}`, await response.arrayBuffer());
-      names.push(name);
+      if (!safeFileName(name) || ++seen > 60) continue;
+      const body = await (await api.beta.files.download(file.id, { betas: [BETA] })).arrayBuffer();
+      if (name === "notes.md") await env.FILES.put(`cases/${c.id}/notes.md`, body);
+      else if (name === "method.md") await env.FILES.put(`${base}/method.md`, body);
+      if (INTERNAL.has(name) && name !== "method.md") continue;
+      // method.md 也放一份在案件產出檔（最新一輪的），報告會連到它
+      await env.FILES.put(`cases/${c.id}/files/${name}`, body);
+      names.add(name);
     }
-    fields.files = JSON.stringify(names);
-    fields.has_report = names.includes("report.md") ? 1 : 0;
+    fields.files = JSON.stringify([...names]);
+    fields.has_report = names.has("report.md") ? 1 : 0;
+    await updateRound(env, c.id, c.round, { status, cost_cents: roundCost, finished_at: now() });
   }
   await updateCase(env, c.id, fields);
   const after = (await getCase(env, c.id))!;
-  // 停下來（完成、等你回答、做不出來⋯⋯）就寄通知；使用者自己取消的不寄
-  if (fields.finished_at && !keepStatus && (await claimNotify(env, after))) await sendMail(env, caseMail(env, after));
+  // 定稿那一輪停下來（完成、等你回答、做不出來⋯⋯）才寄通知；探索一兩分鐘一輪，不寄；使用者自己取消的不寄
+  if (fields.finished_at && !keepStatus && after.mode === "report" && (await claimNotify(env, after))) {
+    await sendMail(env, caseMail(env, after));
+  }
   return after;
 }
 
@@ -137,3 +201,9 @@ export async function readFile(env: Env, caseId: string, name: string): Promise<
 export const filesOf = (c: Case): string[] => {
   try { return JSON.parse(c.files ?? "[]") as string[]; } catch { return []; }
 };
+
+/** 每一輪的問與答（答案已去掉狀態標記，還沒過濾連結）。 */
+export async function transcript(env: Env, c: Case) {
+  const rounds = await listRounds(env, c.id);
+  return Promise.all(rounds.map(async (r) => ({ ...r, answer: await r2Text(env, `cases/${c.id}/r${r.n}/answer.md`) })));
+}
