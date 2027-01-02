@@ -37,6 +37,20 @@ const page = (c: C, title: string, body: unknown, status = 200, refresh?: number
     ...(refresh ? { Refresh: String(refresh) } : {}),
   });
 
+/** 首頁的使用說明（登入前後共用）。 */
+const HowTo = (props: { base: string }) => <>
+  <table>
+    <thead><tr><th>做法</th><th>適合</th><th>要等多久</th><th>怎麼說</th></tr></thead>
+    <tbody>
+      <tr><td>探索</td><td>來回問、邊看邊調整方向。分析員直接回答，附算法，不做完整審查</td><td>幾分鐘</td><td>「用問問開租問⋯⋯」</td></tr>
+      <tr><td>定稿報告</td><td>要引用或對外使用的數字。分析員重算一遍，經盲點檢查與審查後寫成報告</td><td>十分鐘以上</td><td>「把這一題定稿」或「用問問開租寫一份報告⋯⋯」</td></tr>
+      <tr><td>自己查</td><td>你或你的助理會寫 SQL，想直接看資料。不經過分析員，沒有文字欄位與聯絡資訊</td><td>幾秒</td><td>「用問問開租自己查⋯⋯」</td></tr>
+    </tbody>
+  </table>
+  <p>同一個案件可以一直追問，探索夠了再定稿。每個案件有花費上限，自己查每次最多回 300 筆。</p>
+  <p>連線方式：在支援 MCP 的 AI 助理裡新增連接器，網址填 <code>{props.base}/mcp</code>，用放行名單上的 Google 帳號登入。這個網頁可以看你問過的題目、進度、報告與每一輪的問答紀錄。</p>
+</>;
+
 // 每個請求先認人：cookie → email → 帳本。user 是 null＝沒登入或不在名單內。
 app.use("*", async (c, next) => {
   const session = await verify<{ email: string; exp: number }>(cookie(c.req.raw, SESSION), c.env.SESSION_SECRET);
@@ -163,8 +177,8 @@ app.get("/", async (c) => {
   if (!email) {
     return page(c, "首頁", <>
       <h1>問問開租</h1>
-      <p>給合作夥伴的租屋資料分析工具：用自然語言提問，分析員查完整資料、計算、做盲點檢查後寫報告。</p>
-      <p>提問要從你的 AI 助理（支援 MCP 的程式）連到 <code>{c.env.BASE_URL}/mcp</code>；這個網頁可以看你問過的題目、進度與報告。</p>
+      <p>給合作夥伴的租屋資料分析工具。從你的 AI 助理連進來，用三種方式使用完整的租屋資料：</p>
+      <HowTo base={c.env.BASE_URL} />
       <p><a href="/login">用 Google 帳號登入</a>　<a href="/terms">閱讀合作約定</a></p>
     </>);
   }
@@ -188,8 +202,8 @@ app.get("/", async (c) => {
     <h1>{all ? "所有案件" : "我的案件"}</h1>
     {ledger.isAdmin(user) ? <p class="meta">{all ? <a href="/">只看我的</a> : <a href="/?all=1">看所有人的</a>}</p> : null}
     <CaseTable cases={cases} showOwner={all} />
-    <h2>怎麼提問</h2>
-    <p>在支援 MCP 的 AI 助理裡新增連接器，網址填 <code>{c.env.BASE_URL}/mcp</code>，用同一個 Google 帳號登入。之後直接請助理「用問問開租問⋯⋯」即可。</p>
+    <h2>怎麼用</h2>
+    <HowTo base={c.env.BASE_URL} />
   </>);
 });
 
