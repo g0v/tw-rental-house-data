@@ -87,6 +87,20 @@ class QualityEngineTests(unittest.TestCase):
         self.write_manifest('2026-09-15', counts={'n': 90})
         self.assertTrue(self.by_id(self.evaluate(), 'c.roll').ok)
 
+    def test_rolling_direction_down_ignores_rises(self):
+        write_spec(self.assertions, [
+            {'id': 'c.roll', 'stage': 'detail', 'metric': 'counts.n', 'rolling_median_within': 0.2,
+             'direction': 'down'},
+        ])
+        for day in (11, 12, 13, 14):
+            self.write_manifest('2026-09-{:02d}'.format(day), counts={'n': 100})
+        self.write_manifest('2026-09-15', counts={'n': 170})
+        r = self.by_id(self.evaluate(), 'c.roll')
+        self.assertTrue(r.ok)
+        self.assertIn('只看往下掉', r.message)
+        self.write_manifest('2026-09-15', counts={'n': 50})
+        self.assertFalse(self.by_id(self.evaluate(), 'c.roll').ok)
+
     def test_missing_metric_degrades_to_advisory(self):
         '''backfill manifest 缺 queue 節：不判紅、標 advisory。'''
         write_spec(self.assertions, [
