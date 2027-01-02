@@ -122,7 +122,7 @@
 
 - 只有圖比表清楚時才畫，一份報告通常一到三張。
 - 用 matplotlib，存成 `/mnt/session/outputs/fig-1.png`（依序編號，寬 1600 像素）。報告裡寫 `![圖 1：標題](fig-1.png)`。
-- 中文字型在 `/mnt/session/uploads/NotoSansTC-Regular.otf`，畫圖前先註冊，否則中文會變成方框。
+- 中文字型用容器裡裝好的 Noto Sans CJK（`fc-list | grep -i cjk` 找路徑），畫圖前用 `matplotlib.font_manager.fontManager.addfont` 註冊並設成預設字型，否則中文會變成方框。先畫一張小圖確認中文出得來。
 - 樣式：白底、細線、直角（不要圓角與粗框）、一張圖一個重點、直接標數字或標籤（少用圖例）、不要雙 y 軸、
   標題寫結論而不是變數名、左下角註明資料來源與期間。
 - 每張圖下面一定附畫圖用的數字表——讀者的 AI 不一定顯示得了圖。
