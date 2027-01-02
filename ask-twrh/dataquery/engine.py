@@ -9,6 +9,8 @@
 import datetime
 import decimal
 import threading
+import json
+import re
 import time
 import zoneinfo
 
@@ -18,6 +20,8 @@ from . import catalog
 
 TAIPEI = zoneinfo.ZoneInfo('Asia/Taipei')
 ALLOWED_STATEMENTS = {duckdb.StatementType.SELECT, duckdb.StatementType.EXPLAIN}
+TABLE_FUNCTIONS = {'unnest', 'range', 'generate_series'}   # 不讀檔、不跑別的 SQL 的
+EXPLAIN_RE = re.compile(r'^\s*explain(\s+analyze)?\s+', re.I)
 
 
 class QueryError(Exception):
@@ -49,8 +53,9 @@ def _plain(value, max_cell):
 class Engine:
     def __init__(self, root, codes_dir, *, s3_region=None, max_rows=200, hard_max_rows=2000,
                  timeout=60, max_cell=4000, max_chars=80000, memory_limit='2GB', threads=2,
-                 extension_dir=None, scratch_dir=None):
+                 extension_dir=None, scratch_dir=None, profile='analyst'):
         self.root = root.rstrip('/')
+        self.profile = profile
         self.codes_dir = codes_dir
         self.s3_region = s3_region
         self.max_rows = max_rows
@@ -103,7 +108,9 @@ class Engine:
         latest = con.execute(
             'select max(file) from glob(?)',
             [f'{self.root}/latest/{catalog.VENDOR}/daily/*.parquet']).fetchone()[0]
-        for name, pattern, sql, doc in catalog.views(self.root, latest):
+        self.latest_file = latest
+        self.opened_at = time.monotonic()
+        for name, pattern, sql, doc in catalog.views(self.root, latest, self.profile):
             if sql is None or not has(pattern):
                 self.missing[name] = '資料不存在'
                 continue
@@ -125,7 +132,52 @@ class Engine:
             raise QueryError('一次只能跑一句 SQL。')
         if statements[0].type not in ALLOWED_STATEMENTS:
             raise QueryError('只能跑 SELECT（或 EXPLAIN）。')
+        self._check_sources(sql)
         return statements[0]
+
+    def _check_sources(self, sql):
+        '''只能查目錄裡的表。
+
+        資料位置本身在允許的目錄裡（view 要讀），所以光靠鎖目錄擋不住
+        read_parquet('…/raw.parquet') 或 from '…parquet' 這種直接讀檔——那會繞過排除名單、
+        拿到預設表刻意不給的欄位。這裡把查詢解析成語法樹，逐一核對資料來源。
+        '''
+        body = EXPLAIN_RE.sub('', sql, count=1)
+        tree = json.loads(self.lookup('select json_serialize_sql(?)', [body])[0])
+        if tree.get('error'):
+            raise QueryError(f"這句 SQL 沒辦法檢查資料來源：{tree.get('error_message', '')}")
+        ctes = set()
+
+        def collect(node):
+            if isinstance(node, dict):
+                for entry in (node.get('cte_map') or {}).get('map') or []:
+                    ctes.add(str(entry.get('key', '')).lower())
+                for value in node.values():
+                    collect(value)
+            elif isinstance(node, list):
+                for value in node:
+                    collect(value)
+
+        def check(node):
+            if isinstance(node, dict):
+                kind = node.get('type')
+                if kind == 'TABLE_FUNCTION':
+                    name = str((node.get('function') or {}).get('function_name', '')).lower()
+                    if name not in TABLE_FUNCTIONS:
+                        raise QueryError(f'不能用 {name}()：只能查 describe 列出的資料表。')
+                elif kind == 'BASE_TABLE':
+                    name = str(node.get('table_name', ''))
+                    if node.get('schema_name') or node.get('catalog_name') or (
+                            name.lower() not in ctes and name not in self.tables):
+                        raise QueryError(f'沒有這張表：{name}（只能查 describe 列出的資料表）。')
+                for value in node.values():
+                    check(value)
+            elif isinstance(node, list):
+                for value in node:
+                    check(value)
+
+        collect(tree)
+        check(tree)
 
     def run(self, sql, max_rows=None):
         '''回 {columns, rows, row_count, truncated, elapsed_ms}。'''
@@ -179,11 +231,42 @@ class Engine:
         finally:
             cur.close()
 
+    def _newest(self, pattern, depth):
+        '''符合 pattern 的檔案裡最新的日期（檔名或倒數第 depth 層目錄名的前 10 個字）。'''
+        row = self.lookup(
+            "select max(substr(split_part(file, '/', -?), 1, 10)) from glob(?)", [depth, pattern])
+        return row[0] if row else None
+
+    def freshness(self):
+        '''各資料現在到哪一天（每次現查，不用開機時的快取）。
+
+        總表(D) 是由 D 的定稿快照摺出來的，所以快照最新日期比總表新＝那一天還是暫定的
+        （沒有當天白天補抓的刊登、成交沒補齊，隔天凌晨重做）。
+        '''
+        v = catalog.VENDOR
+        snap = self._newest(f'{self.root}/snapshot/{v}/*.parquet', 1)
+        final = self._newest(f'{self.root}/latest/{v}/daily/*.parquet', 1)
+        bound = self.latest_file.rsplit('/', 1)[-1][:10] if self.latest_file else None
+        out = {
+            'snapshot': {
+                'newest_date': snap,
+                'complete_through': final if snap and final and final <= snap else None,
+                'provisional_date': snap if snap and (not final or snap > final) else None,
+            },
+            'houses': {'through': bound},
+            'fb_posts': {'newest_pack': self._newest(f'{self.root}/fbrental/posts/*/heat.parquet', 2)},
+            'fb_extract': {'newest_pack': self._newest(f'{self.root}/fbrental/extract/*/posts.jsonl', 2)},
+            'note': ('snapshot 的 provisional_date 那一天是暫定的：缺當天白天補抓的新刊登，成交也還沒補齊；'
+                     '要完整的一天請用 complete_through。houses 只到 through 那一天。'
+                     '報告要寫明資料到哪一天。'),
+        }
+        return out
+
     def describe(self, table=None):
         '''不給表名＝列出所有表與說明；給表名＝這張表的欄位與型別。'''
         if table is None:
             return {'tables': [{'name': n, 'about': d} for n, d in self.tables.items()],
-                    'unavailable': self.missing}
+                    'unavailable': self.missing, 'freshness': self.freshness()}
         if table not in self.tables:
             raise QueryError(f'沒有這張表：{table}')
         cols = self.con.execute(f'describe {table}').fetchall()

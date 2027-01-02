@@ -213,3 +213,20 @@ class HandlerTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewEntryTest(unittest.TestCase):
+    def test_path_picks_profile(self):
+        self.assertEqual(handler.profile_for({'rawPath': '/review'}), 'review')
+        self.assertEqual(handler.profile_for({'rawPath': '/review/'}), 'review')
+        self.assertEqual(handler.profile_for({'rawPath': '/'}), 'analyst')
+        self.assertEqual(handler.profile_for({}), 'analyst')
+        self.assertEqual(handler.profile_for({'rawPath': '/reviewer'}), 'analyst')
+
+    def test_review_has_no_photos_tool(self):
+        class Fake:
+            profile = 'review'
+        names = [t['name'] for t in mcp.handle(rpc('tools/list'), Fake())['result']['tools']]
+        self.assertEqual(names, ['describe', 'query'])
+        reply = mcp.handle(rpc('tools/call', {'name': 'photos', 'arguments': {'house_id': '1'}}), Fake())
+        self.assertIn('error', reply)

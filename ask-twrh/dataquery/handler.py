@@ -11,17 +11,28 @@ import base64
 import hmac
 import json
 import os
+import time
 
 from . import mcp
 from .engine import Engine
 
-_engine = None
+_engines = {}
+MAX_ENGINE_AGE = 900   # 秒
 
 
-def get_engine():
-    global _engine
-    if _engine is None:
-        _engine = Engine(
+def profile_for(event):
+    '''網址路徑 /review＝盲點檢查員的入口（看不到自由文字）；其他＝分析員。'''
+    path = event.get('rawPath') or event.get('path') or '/'
+    return 'review' if path.rstrip('/') == '/review' else 'analyst'
+
+
+def get_engine(profile='analyst'):
+    # houses 綁的是開機當下最新的總表檔；暖機的容器活得久，過一陣子就重開一次才接得到新的一天
+    engine = _engines.get(profile)
+    if engine is not None and time.monotonic() - engine.opened_at > MAX_ENGINE_AGE:
+        engine = None
+    if engine is None:
+        engine = _engines[profile] = Engine(
             os.environ['ASK_TWRH_ROOT'],
             os.environ.get('ASK_TWRH_CODES_DIR', os.path.join(os.path.dirname(__file__), 'codes')),
             s3_region=os.environ.get('ASK_TWRH_S3_REGION') or None,
@@ -29,8 +40,9 @@ def get_engine():
             memory_limit=os.environ.get('ASK_TWRH_MEMORY_LIMIT', '2GB'),
             extension_dir=os.environ.get('ASK_TWRH_EXTENSION_DIR') or None,
             scratch_dir=os.environ.get('ASK_TWRH_SCRATCH_DIR') or None,
+            profile=profile,
         ).open()
-    return _engine
+    return engine
 
 
 def _response(status, body=None, headers=None):
@@ -86,7 +98,7 @@ def handler(event, context=None, engine=None):
     if isinstance(message, list):
         return _response(400, {'jsonrpc': '2.0', 'id': None,
                                'error': {'code': -32600, 'message': 'Batch not supported'}})
-    reply = mcp.handle(message, engine or get_engine())
+    reply = mcp.handle(message, engine or get_engine(profile_for(event)))
     if reply is None:
         return _response(202)
     return _response(200, reply)

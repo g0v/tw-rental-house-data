@@ -69,7 +69,16 @@ def _text(payload, is_error=False):
     return {'content': [{'type': 'text', 'text': text}], 'isError': is_error}
 
 
+def tools_for(engine):
+    '''盲點檢查員的入口沒有看照片（照片裡的文字也是自由文字）。'''
+    if getattr(engine, 'profile', 'analyst') == 'review':
+        return [t for t in TOOLS if t['name'] != 'photos']
+    return TOOLS
+
+
 def call_tool(engine, name, args):
+    if name not in {t['name'] for t in tools_for(engine)}:
+        return None
     try:
         if name == 'describe':
             return _text(engine.describe(args.get('table') or None))
@@ -109,7 +118,7 @@ def handle(message, engine):
     if method == 'ping':
         return _result(id_, {})
     if method == 'tools/list':
-        return _result(id_, {'tools': TOOLS})
+        return _result(id_, {'tools': tools_for(engine)})
     if method == 'tools/call':
         out = call_tool(engine, params.get('name'), params.get('arguments') or {})
         if out is None:
