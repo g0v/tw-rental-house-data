@@ -32,7 +32,7 @@
 ### 編碼
 
 `top_region`／`sub_region`／`property_type`／`building_type`／`deal_status`／`contact`／`deposit_type`／`gender_restriction`
-都是數字編碼，對照表是 `code_*`。報告裡一律寫中文名稱，不寫編碼。
+都是數字編碼，對照表是 `code_*`（欄位名是中文：`編碼`、`代表`）。報告裡一律寫中文名稱，不寫編碼。
 
 ## 二、一定要做的檢查
 

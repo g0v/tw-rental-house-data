@@ -20,7 +20,7 @@ BETA = 'managed-agents-2026-04-01'   # files.list 的 scope_id 要帶這個
 
 
 def short(value, n=300):
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     return text if len(text) <= n else text[:n] + f'…（共 {len(text)} 字）'
 
 
@@ -65,7 +65,7 @@ def follow(api, session_id, log, seen):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('question')
+    parser.add_argument('question', nargs='?', help='省略＋--session＝只接回去看')
     parser.add_argument('--budget', type=float, default=5.0, help='這個案件的花費上限（美元）')
     parser.add_argument('--session', help='追問：沿用既有案件')
     parser.add_argument('--out', default='.', help='事件紀錄與產出檔案放哪裡')
@@ -81,9 +81,10 @@ def main():
     seen = set()
     if args.session:
         session_id = args.session
-        for event in api.beta.sessions.events.list(session_id, order='asc', limit=1000):
-            seen.add(event.id)
-        api.beta.sessions.events.send(session_id, events=[message])
+        if args.question:
+            for event in api.beta.sessions.events.list(session_id, order='asc', limit=1000):
+                seen.add(event.id)
+            api.beta.sessions.events.send(session_id, events=[message])
     else:
         session = api.beta.sessions.create(
             agent=ids['analyst'], environment_id=ids['environment'], vault_ids=[ids['vault']],
@@ -94,8 +95,9 @@ def main():
             title=args.question[:80],
             initial_events=[message])
         session_id = session.id
-    print(f'案件 {session_id}（上限 US${args.budget:.2f}）', flush=True)
-    with open(os.path.join(args.out, f'{session_id}.events.jsonl'), 'a', encoding='utf-8') as log:
+    print(f'案件 {session_id}', flush=True)
+    mode = 'w' if args.session and not args.question else 'a'
+    with open(os.path.join(args.out, f'{session_id}.events.jsonl'), mode, encoding='utf-8') as log:
         stop = follow(api, session_id, log, seen)
 
     session = api.beta.sessions.retrieve(session_id)
