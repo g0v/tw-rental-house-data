@@ -72,7 +72,11 @@ Apply 後仍需人工做的事：
 3. 維護者填密鑰：`aws ssm put-parameter --name /twrh/ask-twrh-dataquery-token --type SecureString --overwrite --value <隨機字串>`。
    還是 `CHANGEME` 時端點一律回 401。
 4. `terraform apply -var enable_ask_twrh_lambda=true`，輸出 `ask_dataquery_url`。
+   跑 terraform 的身分要有這個函式的 Lambda 權限：`twrh-agent` 的內嵌政策 `ask-dataquery-lambda`
+   （`lambda:*`，只限 `twrh-ask-dataquery` 這一個函式；2027-01-02 手動加的，不在 terraform 裡。剛加完要等幾分鐘才生效）。
    之後日常 apply 都要帶這個 var（或寫進 `terraform.tfvars`），不然會把 Lambda 砍掉。
+5. 公開網址要兩條放行，第一條建網址時自動帶上，第二條不在 terraform 裡（要 AWS provider 6）：`AWS_PROFILE=twrh poetry run python devop/aws/ask-twrh-url-permission.py`。
+   沒跑這一步，網址一律回 403（還沒進到程式）。函式重建後要重跑。
 
 排除名單（當事人要求刪除）：`s3://twrh-w2/ask-twrh/exclusions.csv`，欄位 `kind,value,added_on,note`，
 改完後 Lambda 要等下一次冷啟動才讀到新名單（更新程式碼或改環境變數可強制）。

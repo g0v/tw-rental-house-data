@@ -132,6 +132,12 @@ resource "aws_lambda_function_url" "ask_dataquery" {
   authorization_type = "NONE" # 驗證在程式裡（Bearer 密鑰）；MCP 用戶端不會簽 SigV4
 }
 
+# 公開網址（驗證方式 NONE）要函式自己的資源政策放行才叫得到，2025-10 起 AWS 要求兩條都有：
+# - lambda:InvokeFunctionUrl（FunctionURLAllowPublicAccess）：建網址時就自動帶上，這裡不用寫（寫了會撞名）。
+# - lambda:InvokeFunction，限經由網址進來：要 AWS provider 6 才寫得出來，這裡還在 5，
+#   先用 ask-twrh-url-permission.py 加，provider 升版後搬進來。
+# 擋人的是程式裡的密鑰。
+
 output "ask_dataquery_url" {
   value = var.enable_ask_twrh_lambda ? aws_lambda_function_url.ask_dataquery[0].function_url : null
 }
