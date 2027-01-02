@@ -78,7 +78,8 @@ export function createServer(env: Env) {
         + "探索之後可以用 reply 繼續問、用 finalize 把探索結果定稿成報告，不用重開案件。"
         + "每個案件有花費上限（含所有輪次），每人同時最多兩題在跑。",
       inputSchema: z.object({
-        question: z.string().min(2).max(4000).describe("要問的問題，用自然語言寫"),
+        question: z.string().min(2).max(4000).describe("要問的問題。探索時照使用者的原話送，不要替他擴寫成規格或補一長串要求；"
+          + "分析員會自己選合理的預設並說明假設。定稿時才需要把範圍、定義、用途寫清楚。"),
         mode: modeSchema.describe("explore（預設，快答）或 report（完整報告）"),
       }),
     }, guard(async ({ question, mode }: { question: string; mode?: "explore" | "report" }) => {
@@ -128,7 +129,7 @@ export function createServer(env: Env) {
         + "預設用探索模式快答；分析員正在等你回答時，會接回原本那一輪。案件的花費上限含所有輪次。",
       inputSchema: z.object({
         case_id: z.string(),
-        text: z.string().min(1).max(4000).describe("你的回答或下一個問題"),
+        text: z.string().min(1).max(4000).describe("你的回答或下一個問題（照使用者的原話，不用擴寫）"),
         mode: modeSchema.describe("這一輪用 explore（預設）或 report；回答分析員的反問時不用填"),
       }),
     }, guard(async ({ case_id, text: body, mode }: { case_id: string; text: string; mode?: "explore" | "report" }) => {

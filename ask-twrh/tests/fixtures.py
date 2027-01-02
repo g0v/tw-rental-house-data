@@ -16,8 +16,11 @@ def build(root):
         os.makedirs(os.path.dirname(full), exist_ok=True)
         con.execute(f"copy ({sql}) to '{full}' (format parquet)")
 
+    # 同一間房的鍵要用到的欄位：h2 沒有座標（沒有鍵）
+    hardware = """1 as building_type, 3 as floor, 5 as total_floor, 10.25 as floor_ping, 'a1b2' as apt_feature_code,
+                  case when vendor_house_id = 'h2' then null else 25.03311 end as rough_lat, 121.56541 as rough_lng"""
     rows_day1 = '''
-        select * from (values
+        select *, @HW@ from (values
             ('h1', '2026-12-30', 17, 1, 0, 20000, 0, 'a1', '{"title":"近捷運","phone":"0900000001"}'),
             ('h2', '2026-12-30', 17, 2, 0, 9000, 2, 'a2', '{"title":"雅房"}'),
             ('h3', '2026-12-30', 16, 5, 1, 15000, 1, 'a3', '{"title":"已關閉"}'),
@@ -26,13 +29,15 @@ def build(root):
             property_type, author_key, vendor_extra)'''
     # 第二天多一欄（schema 演進）、h3 已不在、h5 新上架
     rows_day2 = '''
-        select *, 1 as n_price_changes from (values
+        select *, @HW@, 1 as n_price_changes from (values
             ('h1', '2026-12-31', 17, 1, 0, 21000, 0, 'a1', '{"title":"近捷運","phone":"0900000001"}'),
             ('h2', '2026-12-31', 17, 2, 2, 9000, 2, 'a2', '{"title":"雅房"}'),
             ('h4', '2026-12-31', 16, 5, 0, 30000, 0, 'gone', '{"title":"要求刪除的刊登者"}'),
             ('h5', '2026-12-31', 16, 6, 0, 12000, 1, 'a3', '{"title":"要求刪除的物件"}')
         ) t(vendor_house_id, date, top_region, sub_region, deal_status, monthly_price,
             property_type, author_key, vendor_extra)'''
+    rows_day1 = rows_day1.replace('@HW@', hardware)
+    rows_day2 = rows_day2.replace('@HW@', hardware)
     write('snapshot/591/2026-12-30.parquet', rows_day1)
     write('snapshot/591/2026-12-31.parquet', rows_day2)
     imgs = '''case vendor_house_id
