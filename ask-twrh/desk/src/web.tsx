@@ -363,7 +363,7 @@ app.get("/admin/cost.csv", async (c) => {
   const user = admin(c);
   if (user instanceof Response) return user;
   const cases = await ledger.listCases(c.env, user, true, 5000);
-  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
+  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""').replace(/^(\s*[=+\-@])/, "'$1")}"`;
   const head = ["案件編號", "提問人", "送出時間", "結束時間", "狀態", "花費美元", "上限美元", "執行秒數", "查詢次數", "看照片次數", "追問次數", "守則版本", "已確認", "問題"];
   const rows = cases.map((k) => [k.id, k.email, k.created_at, k.finished_at, STATUS_LABEL[k.status], k.cost_cents == null ? "" : k.cost_cents / 100,
     k.budget_cents / 100, k.active_seconds, k.n_queries, k.n_photos, k.n_followups, k.agent_version, k.human_confirmed, k.question].map(cell).join(","));

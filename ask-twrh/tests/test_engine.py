@@ -171,7 +171,7 @@ class EngineTest(unittest.TestCase):
     def test_configuration_locked(self):
         with self.assertRaises(QueryError):
             self.engine.run("select set_config('enable_external_access', 'true')")
-        self.assertEqual(self.rows("select current_setting('enable_external_access')"), [[False]])
+        self.assertEqual(self.engine.lookup("select current_setting('enable_external_access')", []), (False,))
 
     def test_timeout_then_usable(self):
         with self.assertRaises(QueryError) as ctx:
@@ -206,8 +206,8 @@ class EngineTest(unittest.TestCase):
 
     def test_sql_side_uses_taipei_time(self):
         # 台北 12/31 01:02 在 UTC 還是 12/30；SQL 裡取日期要拿到 12/31
-        self.assertEqual(self.rows("select (timestamptz '2026-12-30 17:02:03+00')::date, "
-                                   "current_setting('TimeZone')"), [['2026-12-31', 'Asia/Taipei']])
+        self.assertEqual(self.rows("select (timestamptz '2026-12-30 17:02:03+00')::date"), [['2026-12-31']])
+        self.assertEqual(self.engine.lookup("select current_setting('TimeZone')", []), ('Asia/Taipei',))
 
 
 class MissingDataTest(unittest.TestCase):
@@ -234,6 +234,38 @@ class ReviewProfileTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_cte_names_cannot_whitelist_real_objects(self):
+        # 2027-01-02 資安檢查：CTE 名在來源檢查裡是放行的，但 CTE 只在自己的範圍有效——
+        # 在不相干的子查詢宣告同名 CTE，外層的同名來源就變成真的檔案／內部表。
+        raw = f'{self.root}/fbrental/posts/2026-12-31/raw.parquet'
+        snap = f'{self.root}/snapshot/591/2026-12-31.parquet'
+        for sql in (
+            f'select * from "{raw}" where 1 in (with "{raw}" as (select 1 x) select 1)',
+            f'select vendor_extra from "{snap}" where 1 in (with "{snap}" as (select 1 x) select 1)',
+            'select * from _excluded where 1 in (with _excluded as (select 1) select 1)',
+            'select * from duckdb_views where 1 in (with duckdb_views as (select 1) select 1)',
+            'select * from sqlite_master where 1 in (with sqlite_master as (select 1) select 1)',
+            'with _excluded as (select 1) select * from _excluded',
+            'show tables', 'show all tables', 'describe snapshot',
+            "select current_setting('allowed_directories')",
+            "select getenv('HOME')",
+        ):
+            with self.subTest(sql=sql[:60]):
+                with self.assertRaises(QueryError):
+                    self.engine.run(sql)
+
+    def test_ordinary_ctes_still_work(self):
+        rows = self.engine.run('with t as (select top_region, monthly_price from snapshot) '
+                               'select count(*) from t where top_region in (with u as (select 17 x) select x from u)')['rows']
+        self.assertGreater(rows[0][0], 0)
+        # 與開放的表同名的 CTE 無害（範圍外同名的就是那張開放的表）
+        self.engine.run('with snapshot as (select 1 x) select * from snapshot')
+
+    def test_errors_do_not_echo_data_location(self):
+        with self.assertRaises(QueryError) as caught:
+            self.engine.run('select no_such_column from snapshot')
+        self.assertNotIn(self.root, str(caught.exception))
 
     def test_text_tables_are_not_there(self):
         names = {t['name'] for t in self.engine.describe()['tables']}

@@ -20,17 +20,27 @@ export function rateVerdict(lastMinute: number, lastDay: number, l: { perMinute:
   return null;
 }
 
-export async function checkRate(env: Env, email: string): Promise<string | null> {
-  const t = Date.now();
-  const row = await env.DB.prepare(
-    "select sum(at > ?) minute, count(*) day from query_log where email = ? and at > ?",
-  ).bind(new Date(t - 60_000).toISOString(), email, new Date(t - 86_400_000).toISOString()).first<{ minute: number | null; day: number }>();
-  return rateVerdict(row?.minute ?? 0, row?.day ?? 0, limits(env));
+/**
+ * 先佔一個名額再查：一句 SQL 同時檢查兩個上限並寫入紀錄，同時送來的請求不會一起通過檢查。
+ * 回紀錄的 id；超過上限回給使用者看的原因。
+ */
+async function reserve(env: Env, email: string, tool: string, sql: string | null): Promise<number | string> {
+  const t = Date.now(), l = limits(env);
+  const minute = new Date(t - 60_000).toISOString(), day = new Date(t - 86_400_000).toISOString();
+  const result = await env.DB.prepare(
+    `insert into query_log (email, at, tool, sql, ok)
+     select ?1, ?2, ?3, ?4, 0
+     where (select count(*) from query_log where email = ?1 and at > ?5) < ?6
+       and (select count(*) from query_log where email = ?1 and at > ?7) < ?8`,
+  ).bind(email, now(), tool, sql?.slice(0, 8000) ?? null, minute, l.perMinute, day, l.perDay).run();
+  if ((result.meta.changes ?? 0) > 0) return result.meta.last_row_id;
+  const row = await env.DB.prepare("select sum(at > ?) minute, count(*) day from query_log where email = ? and at > ?")
+    .bind(minute, email, day).first<{ minute: number | null; day: number }>();
+  return rateVerdict(row?.minute ?? 0, row?.day ?? 0, l) ?? rateVerdict(l.perMinute, 0, l)!;
 }
 
-async function log(env: Env, email: string, tool: string, sql: string | null, nRows: number | null, ms: number, ok: boolean) {
-  await env.DB.prepare("insert into query_log (email, at, tool, sql, n_rows, ms, ok) values (?, ?, ?, ?, ?, ?, ?)")
-    .bind(email, now(), tool, sql?.slice(0, 8000) ?? null, nRows, ms, ok ? 1 : 0).run();
+async function finish(env: Env, id: number, nRows: number | null, ms: number, ok: boolean) {
+  await env.DB.prepare("update query_log set n_rows = ?, ms = ?, ok = ? where id = ?").bind(nRows, ms, ok ? 1 : 0, id).run();
 }
 
 /** 呼叫資料查詢的 /review 入口。回 { text, isError }；連不上也當成錯誤回給使用者，不丟例外。 */
@@ -53,23 +63,23 @@ async function callData(env: Env, name: "describe" | "query", args: Record<strin
 }
 
 export async function tables(env: Env, email: string, table?: string) {
-  const blocked = await checkRate(env, email);
-  if (blocked) return { text: blocked, isError: true };
+  const slot = await reserve(env, email, "tables", table ?? null);
+  if (typeof slot === "string") return { text: slot, isError: true };
   const t = Date.now();
   const result = await callData(env, "describe", table ? { table } : {});
-  await log(env, email, "tables", table ?? null, null, Date.now() - t, !result.isError);
+  await finish(env, slot, null, Date.now() - t, !result.isError);
   return result;
 }
 
 export async function query(env: Env, email: string, sql: string, maxRows?: number) {
-  const blocked = await checkRate(env, email);
-  if (blocked) return { text: blocked, isError: true };
+  const slot = await reserve(env, email, "query", sql);
+  if (typeof slot === "string") return { text: slot, isError: true };
   const cap = limits(env).rows;
   const t = Date.now();
   const result = await callData(env, "query", { sql, max_rows: Math.min(Math.max(1, Math.floor(maxRows ?? cap)), cap) });
   let nRows: number | null = null;
   try { nRows = (JSON.parse(result.text) as { rows?: unknown[] }).rows?.length ?? null; } catch { /* 錯誤訊息不是 JSON */ }
-  await log(env, email, "query", sql, nRows, Date.now() - t, !result.isError);
+  await finish(env, slot, nRows, Date.now() - t, !result.isError);
   return result;
 }
 

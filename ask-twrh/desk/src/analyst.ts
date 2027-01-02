@@ -9,7 +9,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Env } from "./env";
 import {
-  type Case, claimNotify, getCase, insertCase, insertRound, listRounds, newCaseId, now, updateCase, updateRound,
+  type Case, claimNotify, claimRunning, getCase, insertCase, insertRound, listRounds, newCaseId, now, updateCase, updateRound,
 } from "./ledger";
 import { sendMail } from "./mailer";
 import { caseMail } from "./mailtext";
@@ -23,6 +23,7 @@ const INTERNAL = new Set(["notes.md", "method.md"]);
 /** 剩下的額度低於這個數字就不再開新的一輪。 */
 export const MIN_ROUND_CENTS = 50;
 const MAX_METHOD_CHARS = 200_000;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const client = (env: Env) => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 const userMessage = (text: string) => ({ type: "user.message" as const, content: [{ type: "text" as const, text }] });
@@ -62,24 +63,35 @@ async function startRound(env: Env, c: Case, kind: RoundKind, question: string):
     await updateCase(env, c.id, { session_id: session.id, agent_version: String((session.agent as { version?: unknown }).version ?? "") });
     await updateRound(env, c.id, c.round, { session_id: session.id });
   } catch (error) {
-    const line = "開始分析失敗：" + firstLine(String(error), 120);
+    console.error("startRound", c.id, error);   // 細節只進 log，不給使用者
+    const line = "開始分析失敗，請稍後再試或聯絡維護者。";
     await updateCase(env, c.id, { status: "error", status_line: line, finished_at: now() });
     await updateRound(env, c.id, c.round, { status: "error", finished_at: now() });
   }
 }
 
-export async function openCase(env: Env, email: string, question: string, kind: RoundKind): Promise<Case> {
+const maxRunning = (env: Env) => Number(env.MAX_RUNNING_PER_USER || "2");
+export const TOO_MANY = "同時在分析的題數已達上限，等其中一題結束或取消後再送。";
+
+/** 開新案件；同時在跑的已達上限回 null。 */
+export async function openCase(env: Env, email: string, question: string, kind: RoundKind): Promise<Case | null> {
   const id = newCaseId();
-  await insertCase(env, { id, email, question, budget_cents: budgetCents(env), mode: kind });
+  if (!(await insertCase(env, { id, email, question, budget_cents: budgetCents(env), mode: kind }, maxRunning(env)))) return null;
   await insertRound(env, { case_id: id, n: 1, kind, question });
   await startRound(env, (await getCase(env, id))!, kind, question);
   return (await getCase(env, id))!;
 }
 
 /** 案件停著的時候使用者說了話：分析員在等回答 → 送回同一場；其餘 → 開新的一輪。 */
-export async function nextRound(env: Env, c: Case, text: string, kind: RoundKind): Promise<Case> {
+export async function nextRound(env: Env, c: Case, text: string, kind: RoundKind): Promise<Case | null> {
+  if (!(await claimRunning(env, c, maxRunning(env)))) return null;
   if (c.status === "waiting" && c.session_id) {
-    await client(env).beta.sessions.events.send(c.session_id, { events: [userMessage(text)] });
+    try {
+      await client(env).beta.sessions.events.send(c.session_id, { events: [userMessage(text)] });
+    } catch (error) {
+      await updateCase(env, c.id, { status: "waiting" });   // 沒送出去：退回原狀，讓使用者再試
+      throw error;
+    }
     await updateCase(env, c.id, { status: "running", status_line: "收到回覆，分析中", finished_at: null, n_followups: c.n_followups + 1 });
     return (await getCase(env, c.id))!;
   }
@@ -172,7 +184,10 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
     for await (const file of api.beta.files.list({ scope_id: c.session_id, betas: [BETA] })) {
       const name = (file.filename ?? "").split("/").pop() ?? "";
       if (!safeFileName(name) || ++seen > 60) continue;
+      // 產出檔是報告、圖、小表；大得不合理的不收（避免同步每分鐘被撐爆而卡在執行中）
+      if (((file as { size_bytes?: number }).size_bytes ?? 0) > MAX_FILE_BYTES) continue;
       const body = await (await api.beta.files.download(file.id, { betas: [BETA] })).arrayBuffer();
+      if (body.byteLength > MAX_FILE_BYTES) continue;
       if (name === "notes.md") await env.FILES.put(`cases/${c.id}/notes.md`, body);
       else if (name === "method.md") await env.FILES.put(`${base}/method.md`, body);
       if (INTERNAL.has(name) && name !== "method.md") continue;

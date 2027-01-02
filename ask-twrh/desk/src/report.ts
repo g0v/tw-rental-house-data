@@ -27,13 +27,17 @@ export function firstLine(text: string | null, max = 160): string {
   return line.length > max ? line.slice(0, max) + "…" : line;
 }
 
-const ALLOWED_HOSTS = [/(^|\.)591\.com\.tw$/, /(^|\.)facebook\.com$/, /(^|\.)ddio\.io$/, /(^|\.)github\.com$/];
+const ALLOWED_HOSTS = [/(^|\.)591\.com\.tw$/, /^(www|m)\.facebook\.com$/, /^rentalhouse\.g0v\.ddio\.io$/];
 
+/** 外部連結只留 591、臉書（不含它的轉址頁）、本專案的公開網站與 GitHub repo，以及提問窗口自己。 */
 function allowed(url: string, base: string): boolean {
   try {
     const u = new URL(url);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
     if (u.host === new URL(base).host) return true;
+    if (u.hostname === "github.com") return u.pathname.startsWith("/g0v/tw-rental-house-data");
+    if (u.hostname.endsWith("facebook.com") && /^\/(l|flx)\b/.test(u.pathname)) return false;   // l.php 之類的轉址
     return ALLOWED_HOSTS.some((re) => re.test(u.hostname));
   } catch {
     return false;
