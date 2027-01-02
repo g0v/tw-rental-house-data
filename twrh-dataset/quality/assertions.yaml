@@ -8,9 +8,12 @@
 #                                「相對差」上限（疊窗即算，2026-09-03 拍板：
 #                                不物化第二種 baseline artifact）
 #   rolling_median_within_abs  — 同上但取絕對差（比率型 metric 用）
+#   share_drift                — metric 是一張比例表（{項目: 比例}）：對近 window 份的逐項中位數，
+#                                報新出現／消失／大幅移動的項目（rental/drift.py；2026-12-28 陽台事件後加）
 # 修飾：
 #   sample_n: <dot path>       — 樣本數欄位；低於 defaults.min_samples 時
 #                                跳過硬斷言（小樣本噪音，同 distcheck 慣例）
+#   since: <YYYY-MM-DD>        — 這條斷言上線的日子，更早的日子不算
 #   advisory: true             — 只報告不判紅（門檻未校準／bootstrap 期）
 # 引擎行為：rolling 檢查 history 不足 min_history 份時自動降 advisory；
 # metric 缺席（如 backfill manifest 沒有 queue 節）時降 advisory 並註記。
@@ -278,3 +281,26 @@ checks:
     sample_n: fill_rate.n
     min_samples: 5000   # diff 模式的非合成樣本日常約 8–10k
     rolling_median_within_abs: 0.15
+
+  # --- 站方改版偵測（drift manifest；2026-12-28 陽台事件後加） ---
+  # 重放 2026-11～12：11/17（押金寫法變了）、12/28（陽台移出設備清單）當天亮，其餘日子不亮。
+  # 亮燈後要等前 window 天的中位數追上才會自己熄（約 4 天）；我們自己新增欄位的那幾天不報。
+  # 窗取 7 天：站方改版是階梯式的變化，窗短一點熄得快；樣本少的日子（補爬後的隔幾天）跳過。
+  - id: drift.values
+    stage: drift
+    since: '2027-01-03'
+    metric: values.shares
+    sample_n: values.n
+    min_samples: 5000
+    window: 7
+    min_history: 5
+    share_drift: {min_share: 0.03, ratio: 3.0, abs_shift: 0.15, skip_new_fields: true}
+  - id: drift.shape
+    stage: drift
+    since: '2027-01-03'
+    metric: shape.shares
+    sample_n: shape.n
+    min_samples: 5000
+    window: 7
+    min_history: 5
+    share_drift: {min_share: 0.03, ratio: 3.0, abs_shift: 0.15}

@@ -243,13 +243,17 @@ class _DayPartitions:
         bucket = os.environ.get('TWRH_RAW_BUCKET')
         date_str = date_obj.isoformat()
         self.rows, self.in_list, self.parsed = [], set(), {}
+        from rental import drift
+        self.shape = drift.ShapeCounter()   # 當日 OPENED 物件頁的結構指紋（drift manifest）
         json_fields = {name for name, kind in contracts.PARSED_FIELDS if kind == contracts.JSON}
         for short in _vendor_shorts():
             self.rows.extend(artifacts.read_snapshot(short, date_str, bucket, _SNAPSHOT_COLS) or [])
             for stub in artifacts.read_list_stubs(short, date_str, bucket):
                 self.in_list.add(stub['vendor_house_id'])
             for row in artifacts.read_parsed_rows(short, date_str, bucket):
-                row.pop('vendor_extra', None)
+                extra = row.pop('vendor_extra', None)
+                if row.get('deal_status') == int(DealStatusType.OPENED):
+                    self.shape.add(extra)
                 for name in json_fields & set(row):
                     if isinstance(row[name], str):
                         try:
@@ -391,6 +395,23 @@ _PARTITION_BUILDERS = {
 }
 
 
+def _partitions_drift_manifest(date_obj, source):
+    '''站方改版偵測的材料（rental/drift.py）：當日抓到的 OPENED 物件頁——解析後欄位的值分佈、
+    原始頁面的結構指紋。樣本同 fill_rate（當日 parsed 分區，不是 snapshot）。'''
+    from rental import drift
+    day = _DayPartitions.of(date_obj)
+    sample = [p for p in day.parsed.values() if p.get('deal_status') == int(DealStatusType.OPENED)]
+    return {
+        **_base('drift', date_obj, source),
+        'values': drift.value_profile(sample),
+        'shape': day.shape.profile(),
+    }
+
+
+def build_drift_manifest(date_obj, source='live'):
+    return _partitions_drift_manifest(date_obj, 'partitions' if source == 'live' else source)
+
+
 def build_list_manifest(date_obj, source='live'):
     return _partitions_list_manifest(date_obj, 'partitions' if source == 'live' else source)
 
@@ -412,6 +433,7 @@ BUILDERS = {
     'detail': build_detail_manifest,
     'deals': build_deals_manifest,
     'snapshot': build_snapshot_manifest,
+    'drift': build_drift_manifest,
 }
 
 

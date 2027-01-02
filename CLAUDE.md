@@ -72,7 +72,9 @@ poetry run python -m twrhctl rawpack --reconcile # 當日 raw scratch 打成 raw
 poetry run python -m twrhctl artifactpack --tree list|parsed|deals   # scratch shards → artifacts/<tree>/<vendor>/<date>/<run>.{jsonl.zst,parquet}（＋S3）；一輪一檔、永不改寫別輪；--reupload 補傳
 poetry run python -m twrhctl snapshotfold [--date] [--only final|provisional]  # 昨日 final＝fold(前日 snapshot, 昨日分區)（snapshotfinal stage，seed 前）、今日 provisional＝fold(昨日 final, 今日分區) → snapshot/<vendor>/<date>.parquet（一天一檔，final 覆寫 provisional）；前兩日都缺＝往回找最近一份逐日重放；--reupload
 poetry run python -m twrhctl latestfold [--date] [--bootstrap --from D1 --to D2]  # S3c：總表(昨日)＝fold(總表(前日), 昨日 final) → latest/<vendor>/daily/<date>.parquet；每月 1 日另存 monthly/；兩邊依 id 排序串流合併，記憶體不隨總表列數長
-poetry run python -m twrhctl manifest            # manifests/<date>/{list,detail,deals,snapshot}.json（由分區檔算，source: partitions）
+poetry run python -m twrhctl manifest            # manifests/<date>/{list,detail,deals,snapshot,drift}.json（由分區檔算，source: partitions）
+                                                 #   drift＝站方改版偵測的材料：當日物件頁的欄位值分佈＋原始頁面結構指紋（rental/drift.py），
+                                                 #   斷言 drift.values／drift.shape 對前 7 天比，報新出現／消失／大幅移動的項目
 poetry run python -m twrhctl qualitycheck        # quality/assertions.yaml × manifest 斷言；紅燈必發 Slack＋Sentry，綠燈只在週一發週摘要（--green-slack weekly|daily|never）
 poetry run python -m twrhctl localprune [--dry-run]  # EFS 清理（prune stage）：早於 7 天且 S3 同 key 同大小才刪；snapshot 留上月 1 日起（export 只讀本地）；不碰 queue
 poetry run python -m twrhctl export -p           # periodic export：每月 1 日出上月（讀 snapshot 分區；flow 裡排在 latest 之後、爬取前）；-f/-t YYYYMMDD 區間、-o 輸出名；--schema 1.1|1.0|0.3（預設 1.1：202701 起，月包併入臉書租屋社團的列；TWRH_EXPORT_SCHEMA 是停損開關）、--no-fb（只出 591 的列）、--no-upload
@@ -89,6 +91,7 @@ poetry run python -m twrhctl fbcost [--by daily|weekly|monthly]   # 抽取花費
 poetry run python tools/quality_offline.py --date …    # 跑斷言引擎（sync 回 manifests/ 即可）
 poetry run python tools/quality_watch.py --date … --manifest-dir …   # 巡檢版：加每條硬失敗連續紅第幾天、產 issue 內文（quality-watch workflow 用）
 poetry run python tools/rerun_from_raws.py --from … --to … [--parquet-dir artifacts]  # 從 raw 日包重放 detail parser；給 --parquet-dir 產 parsed 分區檔（rerun-<ts>），否則 dry-run
+poetry run python tools/drift_replay.py --from … --to … --artifact-dir … --out …   # 站方改版偵測的重放：改門檻前看過去會不會誤報、事件那天會不會亮
 poetry run python tools/compare_parsed.py A B                 # 兩組 parsed parquet 逐欄比：pipeline 分區 vs rerun 重放、或新舊 parser 版本 diff
 ./tools/sync-dev-data.sh                               # 成員用：拉 manifests/＋近 N 天 raw 日包＋list/、parsed/ 分區（需 bucket 讀權限）
 
@@ -233,7 +236,7 @@ S3 是唯一真相來源（architecture-roadmap 的北極星，Phase 4 已結案
 5. `snapshotfold` folds yesterday's snapshot + today's list／parsed／deals partitions into
    `snapshot/<vendor>/<date>.parquet` (one file a day; carry columns replace the old synthts／syncstateful);
    `latestfold` keeps the all-houses latest-state table `latest/<vendor>/daily/<date>.parquet`.
-6. `manifest` writes `manifests/<date>/{list,detail,deals,snapshot}.json` from the partitions;
+6. `manifest` writes `manifests/<date>/{list,detail,deals,snapshot,drift}.json` from the partitions;
    `qualitycheck` asserts `quality/assertions.yaml` against them and posts the single Slack
    summary/alert (errors also go to Sentry).
 7. `export -p` (1st of month) writes `[YYYYMM][CSV][Raw] TW-Rental-Data.zip` into `twrh-dataset/datas/`

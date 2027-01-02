@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 '''開發用：開一個案件、送出問題、印出過程、收回報告與花費。正式的提問窗口（Worker）做同樣的事。
 
-    python ask-twrh/analyst/run.py "問題" [--budget 5] [--out <目錄>]
+    python ask-twrh/analyst/run.py "問題" [--budget 8] [--out <目錄>]
     python ask-twrh/analyst/run.py --session <id> "追問"
 
 要先跑過 deploy.py apply 與 vault（讀它留下的 .deployed.json）。每個案件都會花錢，上限＝--budget（美元）。
@@ -66,7 +66,7 @@ def follow(api, session_id, log, seen):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('question', nargs='?', help='省略＋--session＝只接回去看')
-    parser.add_argument('--budget', type=float, default=5.0, help='這個案件的花費上限（美元）')
+    parser.add_argument('--budget', type=float, default=8.0, help='這個案件的花費上限（美元）')
     parser.add_argument('--session', help='追問：沿用既有案件')
     parser.add_argument('--out', default='.', help='事件紀錄與產出檔案放哪裡')
     args = parser.parse_args()

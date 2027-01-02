@@ -73,6 +73,10 @@ def run_check(check, manifest, date_str, defaults, base_dir=None):
     def result(ok, message, force_advisory=False):
         return Result(check_id, stage, ok, advisory or force_advisory, message)
 
+    # since：這條斷言上線的日子；往回重算更早的日子（連續紅天數、週摘要）時不算
+    if check.get('since') and date_str < str(check['since']):
+        return result(True, '{} 起才有這條斷言'.format(check['since']))
+
     if manifest is None:
         return result(False, 'manifest 不存在（pipeline 斷在 {} 之前?）'.format(stage))
 
@@ -105,6 +109,9 @@ def run_check(check, manifest, date_str, defaults, base_dir=None):
             return result(False, '{} = {} vs 基準 {} (±{})'.format(
                 metric, value, check['near'], tolerance))
 
+    if 'share_drift' in check:
+        return _share_drift(check, value, stage, metric, date_str, defaults, base_dir, result)
+
     rolling_key = None
     if 'rolling_median_within' in check:
         rolling_key = 'rolling_median_within'
@@ -132,6 +139,28 @@ def run_check(check, manifest, date_str, defaults, base_dir=None):
                 metric, value, len(values), ref, desc, tolerance))
 
     return result(True, '{} = {}'.format(metric, value))
+
+
+def _share_drift(check, value, stage, metric, date_str, defaults, base_dir, result):
+    '''比例表（{項目: 比例}）對前幾天的同一張表：新出現／消失／大幅移動（rental/drift.py）。'''
+    from rental import drift
+    opts = check['share_drift'] or {}
+    window = check.get('window', defaults.get('window', 30))
+    min_history = check.get('min_history', defaults.get('min_history', 14))
+    history = []
+    for prev in history_dates(date_str, window, base_dir):
+        table = manifests.get_metric(manifests.load_manifest(prev, stage, base_dir) or {}, metric)
+        if isinstance(table, dict):
+            history.append(table)
+    if len(history) < min_history:
+        return result(True, 'history {}/{} 份，比例表比對暫緩（bootstrap）'.format(len(history), min_history))
+    found = drift.compare(value, history, **opts)
+    if not found:
+        return result(True, '{} {} 項，無變化'.format(metric, len(value)))
+    shown = '；'.join('{} {} {:.1%}（前 {} 天 {:.1%}）'.format(
+        d['kind'], d['item'], d['today'], len(history), d['ref']) for d in found[:6])
+    more = '…等 {} 項'.format(len(found)) if len(found) > 6 else ''
+    return result(False, '{} 有 {} 項變化：{}{}'.format(metric, len(found), shown, more))
 
 
 def evaluate(date_str, assertions_path=None, base_dir=None):

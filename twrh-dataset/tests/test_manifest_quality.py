@@ -329,7 +329,7 @@ class ManifestPartitionsTests(TempEnvTestCase):
     def test_manifest_and_qualitycheck_commands(self):
         from crawlerrequest import manifest_files
         out = check_command(self, 'manifest', '--date', TEST_DATE, '--no-upload')
-        self.assertIn('4 manifest(s) written', out)
+        self.assertIn('5 manifest(s) written', out)
         for stage in manifest_files.STAGES:
             self.assertIsNotNone(manifest_files.load_manifest(TEST_DATE, stage))
         spec = os.path.join(self.tmp, 'assertions.yaml')
@@ -354,3 +354,74 @@ class MonthReportTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DriftTests(unittest.TestCase):
+    '''站方改版偵測（rental/drift.py＋斷言引擎的 share_drift）。'''
+
+    def test_value_profile_tells_zero_from_filled(self):
+        from rental import drift
+        rows = [{'vendor_house_id': str(i), 'n_balcony': i % 2, 'has_parking': i < 25,
+                 'floor_ping': 10.5, 'monthly_price': 1000 * (i + 1)} for i in range(100)]
+        shares = drift.value_profile(rows)['shares']
+        self.assertEqual(shares['n_balcony=0'], 0.5)
+        self.assertEqual(shares['has_parking=true'], 0.25)
+        self.assertEqual(shares['floor_ping>0'], 1.0)
+        self.assertEqual(shares['monthly_price>0'], 1.0)          # 相異值多的整數欄只記大於 0
+        self.assertNotIn('vendor_house_id', ' '.join(shares))
+
+    def test_shape_keeps_names_and_drops_personal_text(self):
+        from rental import drift
+        counter = drift.ShapeCounter()
+        for i in range(200):
+            counter.add(json.dumps({
+                'author_name': '王先生{}'.format(i), 'author_phone': '0912-000-{:03d}'.format(i),
+                'title': '近捷運採光佳 {}'.format(i), 'description': ['屋主自住裝潢'],
+                'supported_facility': ['冷氣', '{}陽台'.format(1 + i % 2)],
+                'misc': {'陽台': ['{}陽台'.format(1 + i % 2)], '特色': ['近學區{}'.format(i)]},
+                'deposit': '押金二個月租金'}))
+        profile = counter.profile()
+        shares = profile['shares']
+        self.assertEqual(profile['n'], 200)
+        self.assertEqual(shares['supported_facility: N陽台'], 1.0)
+        self.assertEqual(shares['misc.陽台: N陽台'], 1.0)
+        self.assertEqual(shares['misc.特色'], 1.0)
+        self.assertEqual(shares['deposit: 押金二個月租金'], 1.0)
+        text = ' '.join(shares)
+        for leaked in ('王先生', '0912', '採光', '自住', '近學區'):
+            self.assertNotIn(leaked, text)
+
+    def test_compare_reports_the_balcony_change(self):
+        from rental import drift
+        before = {'supported_facility: N陽台': 0.48, 'n_balcony=0': 0.31, 'tags: 新上架': 0.50}
+        after = {'supported_facility: 桌椅': 0.65, 'n_balcony=0': 0.98, 'tags: 新上架': 0.55}
+        found = {d['item']: d['kind'] for d in drift.compare(after, [before] * 5)}
+        self.assertEqual(found, {'supported_facility: N陽台': '消失', 'supported_facility: 桌椅': '新出現',
+                                 'n_balcony=0': '新出現'})
+        self.assertEqual(drift.compare(before, [before] * 5), [])
+        # 我們自己新加的欄位：前幾天多數沒有這個欄位，不報
+        grown = dict(before, **{'legal_use=15': 0.6})
+        self.assertEqual(drift.compare(grown, [before] * 5, skip_new_fields=True), [])
+
+    def test_share_drift_check(self):
+        from crawlerrequest import manifest_files, quality
+        with tempfile.TemporaryDirectory() as base:
+            def put(day, shares, n=9000):
+                manifest_files.write_manifest({'stage': 'drift', 'date': day, 'source': 'test',
+                                               'shape': {'n': n, 'shares': shares}}, base)
+            for d in range(1, 7):
+                put('2027-01-0{}'.format(d), {'supported_facility: N陽台': 0.48})
+            put('2027-01-07', {'supported_facility: 桌椅': 0.65})
+            spec = os.path.join(base, 'a.yaml')
+            check = {'id': 'drift.shape', 'stage': 'drift', 'metric': 'shape.shares', 'sample_n': 'shape.n',
+                     'min_samples': 5000, 'window': 7, 'min_history': 5, 'since': '2027-01-03',
+                     'share_drift': {'min_share': 0.03, 'ratio': 3.0, 'abs_shift': 0.15}}
+            write_spec(spec, [check])
+            red = quality.evaluate('2027-01-07', spec, base)[0]
+            self.assertFalse(red.ok)
+            self.assertIn('消失 supported_facility: N陽台', red.message)
+            self.assertTrue(quality.evaluate('2027-01-06', spec, base)[0].ok)
+            self.assertTrue(quality.evaluate('2027-01-04', spec, base)[0].ok)      # history 不足：暫緩
+            self.assertTrue(quality.evaluate('2027-01-02', spec, base)[0].ok)      # since 之前不算
+            put('2027-01-07', {'supported_facility: 桌椅': 0.65}, n=300)            # 樣本太少：跳過
+            self.assertTrue(quality.evaluate('2027-01-07', spec, base)[0].ok)
