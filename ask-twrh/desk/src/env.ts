@@ -21,6 +21,11 @@ export interface Env {
   BOT_GMAIL_ADDRESS?: string;
   BOT_GMAIL_APP_PASSWORD?: string;
   MAIL_FROM_NAME?: string;
+  DATA_URL?: string;
+  DATAQUERY_TOKEN?: string;
+  SQL_MAX_ROWS?: string;
+  SQL_PER_MINUTE?: string;
+  SQL_PER_DAY?: string;
 }
 
 /** 登入後帶在 token 裡的資料（加密存放）：只有 email。權限每次從帳本查，不信 token 裡的舊狀態。 */

@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
+  // 分析守則（ask-twrh/analyst/guide.md）包進來當文字，data_guide 用
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "routes": [{ "pattern": "ask-twrh.ddio.io", "custom_domain": true }],
   "triggers": { "crons": ["* * * * *"] },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "4dd23c417f514a2b9391bdd9cf7b3700" }],
@@ -15,6 +17,10 @@
     "ADMIN_EMAILS": "ddio@ddio.io",
     "CASE_BUDGET_USD": "8",
     "MAIL_FROM_NAME": "問問開租",
+    // 直接查詢的上限
+    "SQL_MAX_ROWS": "300",
+    "SQL_PER_MINUTE": "10",
+    "SQL_PER_DAY": "300",
     "MAX_RUNNING_PER_USER": "2",
     "MAX_PHOTO_CALLS": "17",
     "REPO_URL": "https://github.com/g0v/tw-rental-house-data",
@@ -23,5 +29,6 @@
     "ENVIRONMENT_ID": "env_01JPw6ZZxcFWqRjACB9ndeHz",
     "VAULT_ID": "vlt_011CicrRysc22qzfVXMBJxJR"
   }
-  // secrets：GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、ANTHROPIC_API_KEY、SESSION_SECRET、BOT_GMAIL_ADDRESS、BOT_GMAIL_APP_PASSWORD
+  // secrets：GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、ANTHROPIC_API_KEY、SESSION_SECRET、BOT_GMAIL_ADDRESS、BOT_GMAIL_APP_PASSWORD、
+  //          DATA_URL（資料查詢網址）、DATAQUERY_TOKEN（資料查詢的通行碼；沒設就不開放直接查詢）
 }

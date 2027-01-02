@@ -6,6 +6,7 @@ import { raw } from "hono/html";
 import { marked } from "marked";
 import * as analyst from "./analyst";
 import type { Env, Props } from "./env";
+import { usageToday } from "./direct";
 import { googleAuthorizeUrl, googleEmail } from "./google";
 import * as ledger from "./ledger";
 import { sendMail } from "./mailer";
@@ -286,7 +287,7 @@ function admin(c: C): ledger.User | Response {
 app.get("/admin", async (c) => {
   const user = admin(c);
   if (user instanceof Response) return user;
-  const [users, cost] = await Promise.all([ledger.listUsers(c.env), ledger.monthlyCost(c.env)]);
+  const [users, cost, queries] = await Promise.all([ledger.listUsers(c.env), ledger.monthlyCost(c.env), usageToday(c.env)]);
   return page(c, "管理", <>
     <h1>管理</h1>
     <p><a href="/?all=1">所有案件</a>　<a href="/admin/cost.csv">花費匯出（CSV）</a></p>
@@ -314,6 +315,12 @@ app.get("/admin", async (c) => {
       <thead><tr><th>月份</th><th>提問人</th><th class="num">案件數</th><th class="num">花費</th></tr></thead>
       <tbody>{cost.map((row) => <tr><td>{row.month}</td><td>{row.email}</td><td class="num">{row.n_cases}</td><td class="num">{usd(row.cost_cents)}</td></tr>)}</tbody>
     </table>
+    <h2>直接查詢（最近 24 小時）</h2>
+    {queries.length ? <table>
+      <thead><tr><th>使用者</th><th class="num">次數</th><th class="num">失敗</th><th>最後一次</th></tr></thead>
+      <tbody>{queries.map((q) => <tr><td>{q.email}</td><td class="num">{q.n}</td><td class="num">{q.failed}</td><td>{when(q.last_at)}</td></tr>)}</tbody>
+    </table> : <p class="meta">沒有人用。</p>}
+    <p class="meta">每次查詢的 SQL 原文記在帳本的 query_log。</p>
     <p class="meta">金額是 Anthropic 回報的牌價換算，含盲點檢查員；月底請和帳單對一次。</p>
   </>);
 });
