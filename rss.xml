@@ -2,6 +2,7 @@
 591 每個月的新刊登，超過三成是同一間房下架後重貼的，其中一半在下架當天或隔天就回來。直接數新刊登，會高估新釋出的房子
 標了「成交」的刊登，四成多之後又重新上架，其中近九成隔天就出現
 「押金類型」有錯，已訂正重出：2026 年 9 月到 12 月、第四季與年度資料集，請重新下載
+2027/01/02 下午補充：另外發現 2026 年 12 月 28 日之後的「陽台數」有錯，12 月、第四季與年度資料集已再次訂正重出，見文末陽台數訂正。
 前兩件是資料本身的特性，從 2027 年 1 月的資料（1.1 版）起，會多三個欄位把重刊標出來。第三件是我們的解析錯誤。</description><pubDate>Sat, 02 Jan 2027 00:00:00 GMT</pubDate></item><item><title>2026 年度資料只有七個月</title><link>https://rentalhouse.g0v.ddio.io/blog/post/2026-annual-data/</link><guid isPermaLink="true">https://rentalhouse.g0v.ddio.io/blog/post/2026-annual-data/</guid><description>2026 年度資料集只涵蓋 3、4、8、9、10、11、12 這七個月，而且八月只有最後一週。它不是完整的年度資料，請不要直接拿來和其他年度比總量。
 另外，九月前後有三個欄位的算法不同，消除重複資料集跨九月的合併效果會比較差。</description><pubDate>Fri, 01 Jan 2027 00:00:00 GMT</pubDate></item><item><title>十二月釋出：1.0 版登場，第一次收進臉書租屋社團</title><link>https://rentalhouse.g0v.ddio.io/blog/post/2026-dec-release/</link><guid isPermaLink="true">https://rentalhouse.g0v.ddio.io/blog/post/2026-dec-release/</guid><description>跟大家報告，這個月有不少新東西一起登場：
 資料集升到 1.0 版：一口氣多了 21 個欄位，像是刊登日、調價次數、在架天數、水電費怎麼算、能不能報稅
