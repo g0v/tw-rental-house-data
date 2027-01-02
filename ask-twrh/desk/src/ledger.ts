@@ -160,11 +160,26 @@ export async function runningCases(env: Env, limit = 20): Promise<Case[]> {
     .bind(limit).all<Case>()).results;
 }
 
-export async function insertCase(env: Env, c: Pick<Case, "id" | "email" | "question" | "budget_cents" | "mode">) {
-  const t = now();
-  await env.DB.prepare(
-    "insert into cases (id, email, question, status, status_line, created_at, updated_at, budget_cents, mode) values (?, ?, ?, 'running', '已送出', ?, ?, ?, ?)",
-  ).bind(c.id, normEmail(c.email), c.question, t, t, c.budget_cents, c.mode).run();
+/** 開案件；同時在跑的已達上限就不開（回 false）。檢查與寫入是同一句，同時送來的請求不會一起通過。 */
+export async function insertCase(
+  env: Env, c: Pick<Case, "id" | "email" | "question" | "budget_cents" | "mode">, maxRunning: number,
+): Promise<boolean> {
+  const t = now(), email = normEmail(c.email);
+  const result = await env.DB.prepare(
+    `insert into cases (id, email, question, status, status_line, created_at, updated_at, budget_cents, mode)
+     select ?1, ?2, ?3, 'running', '已送出', ?4, ?4, ?5, ?6
+     where (select count(*) from cases where email = ?2 and status = 'running') < ?7`,
+  ).bind(c.id, email, c.question, t, c.budget_cents, c.mode, maxRunning).run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** 把停著的案件改成執行中；同時在跑的已達上限、或它已經不是原本那個狀態（別的請求搶先了）就不改。 */
+export async function claimRunning(env: Env, c: Pick<Case, "id" | "email" | "status">, maxRunning: number): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `update cases set status = 'running', status_line = '已送出', updated_at = ?1
+     where id = ?2 and status = ?3 and (select count(*) from cases where email = ?4 and status = 'running') < ?5`,
+  ).bind(now(), c.id, c.status, normEmail(c.email), maxRunning).run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function updateCase(env: Env, id: string, fields: Partial<Case>) {
@@ -179,4 +194,13 @@ export async function monthlyCost(env: Env) {
     `select substr(created_at, 1, 7) month, email, count(*) n_cases, coalesce(sum(cost_cents), 0) cost_cents
      from cases group by 1, 2 order by 1 desc, 4 desc`,
   ).all<{ month: string; email: string; n_cases: number; cost_cents: number }>()).results;
+}
+
+/** 最近 24 小時開的案件花了多少（美分）：這個人的，與所有人的。 */
+export async function spentLastDay(env: Env, email: string): Promise<{ mine: number; all: number }> {
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const row = await env.DB.prepare(
+    "select coalesce(sum(case when email = ? then cost_cents end), 0) mine, coalesce(sum(cost_cents), 0) total from cases where updated_at > ?",
+  ).bind(normEmail(email), since).first<{ mine: number; total: number }>();
+  return { mine: row?.mine ?? 0, all: row?.total ?? 0 };
 }

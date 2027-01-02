@@ -5,11 +5,14 @@ export interface Env {
   OAUTH_PROVIDER: OAuthHelpers;
   DB: D1Database;
   FILES: R2Bucket;
+  OPEN_LIMITER?: RateLimit;
   BASE_URL: string;
   ADMIN_EMAILS: string;
   CASE_BUDGET_USD: string;
   MAX_RUNNING_PER_USER: string;
   MAX_PHOTO_CALLS: string;
+  USER_DAILY_USD?: string;
+  TOTAL_DAILY_USD?: string;
   REPO_URL: string;
   ANALYST_AGENT_ID: string;
   ENVIRONMENT_ID: string;

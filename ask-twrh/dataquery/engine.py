@@ -22,6 +22,9 @@ TAIPEI = zoneinfo.ZoneInfo('Asia/Taipei')
 ALLOWED_STATEMENTS = {duckdb.StatementType.SELECT, duckdb.StatementType.EXPLAIN}
 TABLE_FUNCTIONS = {'unnest', 'range', 'generate_series'}   # 不讀檔、不跑別的 SQL 的
 EXPLAIN_RE = re.compile(r'^\s*explain(\s+analyze)?\s+', re.I)
+IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')   # 表名與 CTE 名只收單純的識別字（檔案路徑一定帶 / 或 .）
+# 會把資料位置、設定講出來的函數
+BLOCKED_FUNCTIONS = {'current_setting', 'getenv', 'current_database', 'current_schemas', 'version', 'pragma_version'}
 
 
 class QueryError(Exception):
@@ -121,6 +124,11 @@ class Engine:
                 continue
             con.execute(f'create view {name} as {sql}')
             self.tables[name] = doc
+        # 這個連線裡真的存在、但不開放查的東西（_excluded、系統目錄、內部 view）。CTE 不准取這些名字——
+        # 檢查資料來源時 CTE 名是放行的，而 CTE 只在自己的範圍內有效，範圍外同名的就是真的那一個。
+        self.reserved = {row[0].lower() for row in con.execute(
+            'select table_name from duckdb_tables() union select view_name from duckdb_views()').fetchall()
+        } - {name.lower() for name in self.tables}
 
         con.execute("set global TimeZone = 'Asia/Taipei'")   # global：每次查詢開的 cursor 都要吃到
         con.execute('set enable_external_access = false')
@@ -156,7 +164,10 @@ class Engine:
         def collect(node):
             if isinstance(node, dict):
                 for entry in (node.get('cte_map') or {}).get('map') or []:
-                    ctes.add(str(entry.get('key', '')).lower())
+                    key = str(entry.get('key', ''))
+                    if not IDENT_RE.match(key) or key.lower() in self.reserved:
+                        raise QueryError(f'WITH 的名字不能用 {key[:40]}：請用單純的英數名字，且不要和系統的表同名。')
+                    ctes.add(key.lower())
                 for value in node.values():
                     collect(value)
             elif isinstance(node, list):
@@ -166,13 +177,17 @@ class Engine:
         def check(node):
             if isinstance(node, dict):
                 kind = node.get('type')
+                if kind == 'SHOW_REF':
+                    raise QueryError('不能用 SHOW／DESCRIBE；請用 describe 工具看資料表。')
+                if node.get('class') == 'FUNCTION' and str(node.get('function_name', '')).lower() in BLOCKED_FUNCTIONS:
+                    raise QueryError(f"不能用 {node.get('function_name')}()。")
                 if kind == 'TABLE_FUNCTION':
                     name = str((node.get('function') or {}).get('function_name', '')).lower()
                     if name not in TABLE_FUNCTIONS:
                         raise QueryError(f'不能用 {name}()：只能查 describe 列出的資料表。')
                 elif kind == 'BASE_TABLE':
                     name = str(node.get('table_name', ''))
-                    if node.get('schema_name') or node.get('catalog_name') or (
+                    if node.get('schema_name') or node.get('catalog_name') or not IDENT_RE.match(name) or (
                             name.lower() not in ctes and name not in self.tables):
                         raise QueryError(f'沒有這張表：{name}（只能查 describe 列出的資料表）。')
                 for value in node.values():
@@ -206,7 +221,7 @@ class Engine:
             if timed_out.is_set():
                 raise QueryError(f'查詢超過 {self.timeout} 秒被中止。請縮小範圍'
                                  '（例如加 snapshot_date 條件、少選幾欄）。') from e
-            raise QueryError(str(e)) from e
+            raise QueryError(self._scrub(str(e))) from e
         finally:
             timer.cancel()
             cur.close()
@@ -227,6 +242,10 @@ class Engine:
             'truncated': truncated,
             'elapsed_ms': int((time.time() - started) * 1000),
         }
+
+    def _scrub(self, message):
+        '''錯誤訊息不帶資料位置。'''
+        return message.replace(self.root, '…')
 
     def lookup(self, sql, params):
         '''內部用的帶參數查詢（不對分析員開放）；回第一列或 None。'''
