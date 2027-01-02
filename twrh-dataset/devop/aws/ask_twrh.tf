@@ -132,6 +132,20 @@ resource "aws_lambda_function_url" "ask_dataquery" {
   authorization_type = "NONE" # 驗證在程式裡（Bearer 密鑰）；MCP 用戶端不會簽 SigV4
 }
 
+# 公開網址（驗證方式 NONE）要函式自己的資源政策放行才叫得到，terraform 不會代加；
+# 2025-10 起 AWS 要求 InvokeFunctionUrl 與 InvokeFunction 兩條都有（第二條見下）。擋人的是程式裡的密鑰。
+resource "aws_lambda_permission" "ask_dataquery_url" {
+  count                  = var.enable_ask_twrh_lambda ? 1 : 0
+  statement_id           = "FunctionURLAllowPublicAccess"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.ask_dataquery[0].function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+# 第二條（lambda:InvokeFunction，限經由網址進來）要 AWS provider 6 才寫得出來，這裡還在 5：
+# 先用 ask-twrh-url-permission.py 加，provider 升版後搬進來。
+
 output "ask_dataquery_url" {
   value = var.enable_ask_twrh_lambda ? aws_lambda_function_url.ask_dataquery[0].function_url : null
 }
