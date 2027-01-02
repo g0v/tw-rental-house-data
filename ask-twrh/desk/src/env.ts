@@ -18,6 +18,9 @@ export interface Env {
   GOOGLE_CLIENT_SECRET: string;
   ANTHROPIC_API_KEY: string;
   SESSION_SECRET: string;
+  BOT_GMAIL_ADDRESS?: string;
+  BOT_GMAIL_APP_PASSWORD?: string;
+  MAIL_FROM_NAME?: string;
 }
 
 /** 登入後帶在 token 裡的資料（加密存放）：只有 email。權限每次從帳本查，不信 token 裡的舊狀態。 */

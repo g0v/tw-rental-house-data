@@ -18,6 +18,7 @@
 | `src/analyst.ts` | 和分析員（Anthropic Managed Agents）往來 |
 | `src/ledger.ts` | 帳本（D1）與權限判斷 |
 | `src/report.ts` | 狀態判讀、報告的連結過濾（安全邊界，改動要跑測試） |
+| `src/mailer.ts`、`src/mailtext.ts` | 通知信：案件停下來（完成、等你回答⋯⋯）寄給提問人；帳號開通寄給本人 |
 | `src/terms.ts` | 合作約定全文與版本；改內容要改版本，所有人下次使用前重新同意 |
 | `schema.sql` | D1 資料表 |
 
@@ -49,10 +50,10 @@ npx wrangler dev
    分析員的三個 id（`ask-twrh/analyst/.deployed.json`）也填進去。
 2. `npx wrangler d1 execute ask-twrh --remote --file schema.sql`
 3. 密鑰各跑一次 `npx wrangler secret put <名稱>`：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、
-   `ANTHROPIC_API_KEY`、`SESSION_SECRET`（隨機長字串，例如 `openssl rand -hex 32`）。
+   `ANTHROPIC_API_KEY`、`SESSION_SECRET`（隨機長字串，例如 `openssl rand -hex 32`）、
+   `BOT_GMAIL_ADDRESS`、`BOT_GMAIL_APP_PASSWORD`（寄通知信的機器人 Gmail；沒設就不寄，只印在 log）。
 4. `npx wrangler deploy`（網域 `ask-twrh.ddio.io` 由設定檔綁定）。
 
 ## 還沒做
 
-- 完成通知信（要先替網域設定寄信）。目前要自己查進度。
 - 同一案件追問到花費上限後，窗口不會自動開新案件，會請使用者用 `ask` 重開。

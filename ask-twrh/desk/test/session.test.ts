@@ -44,3 +44,25 @@ describe("權限", () => {
     expect(normEmail("  A@B.C ")).toBe("a@b.c");
   });
 });
+
+import { caseMail, welcomeMail } from "../src/mailtext";
+import type { Case } from "../src/ledger";
+
+describe("通知信", () => {
+  const base = { BASE_URL: "https://ask-twrh.ddio.io" };
+  const c = { id: "q-abc", email: "p@example.com", question: "台北市\n套房租金中位數？", status: "done", has_report: 1,
+    cost_cents: 452, budget_cents: 800 } as Case;
+  it("案件信只有狀態與連結，主旨不換行", () => {
+    const mail = caseMail(base, c);
+    expect(mail.to).toBe("p@example.com");
+    expect(mail.subject).toBe("[問問開租] 完成：台北市 套房租金中位數？");
+    expect(mail.text).toContain("https://ask-twrh.ddio.io/cases/q-abc");
+    expect(mail.text).toContain("US$4.52");
+    expect(caseMail(base, { ...c, status: "waiting" }).text).toContain("分析員有問題要問你");
+  });
+  it("開通信帶登入與連接器網址", () => {
+    const mail = welcomeMail(base, "new@example.com");
+    expect(mail.text).toContain("https://ask-twrh.ddio.io/mcp");
+    expect(mail.text).toContain("https://ask-twrh.ddio.io/terms");
+  });
+});

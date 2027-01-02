@@ -38,6 +38,7 @@ export interface Case {
   files: string | null;
   human_confirmed: number;
   n_followups: number;
+  notified_round: number;
 }
 
 export const normEmail = (email: string) => email.trim().toLowerCase();
@@ -78,13 +79,24 @@ export async function listUsers(env: Env): Promise<User[]> {
   return (await env.DB.prepare("select * from users order by added_at").all<User>()).results;
 }
 
-export async function upsertUser(env: Env, rawEmail: string, role: "partner" | "admin", active: boolean, by: string) {
+/** 搶這一回合的通知權：同一回合只有第一個呼叫拿到 true。 */
+export async function claimNotify(env: Env, c: Pick<Case, "id" | "n_followups">): Promise<boolean> {
+  const round = c.n_followups + 1;
+  const result = await env.DB.prepare("update cases set notified_round = ? where id = ? and notified_round < ?")
+    .bind(round, c.id, round).run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** 回傳 true＝這次是開通（新加入，或從停用改回啟用），要寄開通信。 */
+export async function upsertUser(env: Env, rawEmail: string, role: "partner" | "admin", active: boolean, by: string): Promise<boolean> {
   const email = normEmail(rawEmail);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("email 格式不對");
+  const before = await env.DB.prepare("select active from users where email = ?").bind(email).first<{ active: number }>();
   await env.DB.prepare(
     `insert into users (email, role, active, added_at, added_by) values (?, ?, ?, ?, ?)
      on conflict(email) do update set role = excluded.role, active = excluded.active`,
   ).bind(email, role, active ? 1 : 0, now(), by).run();
+  return active && !before?.active;
 }
 
 export function newCaseId(): string {

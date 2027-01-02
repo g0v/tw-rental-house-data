@@ -29,7 +29,8 @@ create table if not exists cases (
   has_report integer not null default 0,
   files text,                        -- JSON：產出檔名清單
   human_confirmed integer not null default 0,
-  n_followups integer not null default 0
+  n_followups integer not null default 0,
+  notified_round integer not null default 0   -- 已寄過通知的回合（第 n 次停下來）；防止排程與查進度同時寄兩封
 );
 create index if not exists cases_email on cases (email, created_at);
 create index if not exists cases_status on cases (status);

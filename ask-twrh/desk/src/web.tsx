@@ -8,6 +8,8 @@ import * as analyst from "./analyst";
 import type { Env, Props } from "./env";
 import { googleAuthorizeUrl, googleEmail } from "./google";
 import * as ledger from "./ledger";
+import { sendMail } from "./mailer";
+import { welcomeMail } from "./mailtext";
 import { lastMessage, reportOf } from "./mcp";
 import { CaseTable, Layout, TermsBody, usd, when } from "./pages";
 import { STATUS_LABEL, safeFileName } from "./report";
@@ -302,8 +304,10 @@ app.post("/admin/users", async (c) => {
   if (user instanceof Response) return user;
   const form = await c.req.formData();
   try {
-    await ledger.upsertUser(c.env, String(form.get("email") ?? ""), form.get("role") === "admin" ? "admin" : "partner",
+    const email = ledger.normEmail(String(form.get("email") ?? ""));
+    const opened = await ledger.upsertUser(c.env, email, form.get("role") === "admin" ? "admin" : "partner",
       form.get("active") !== "0", user.email);
+    if (opened) c.executionCtx.waitUntil(sendMail(c.env, welcomeMail(c.env, email)));
   } catch (error) {
     return page(c, "管理", <p class="note warn">{String(error instanceof Error ? error.message : error)}　<a href="/admin">回管理頁</a></p>, 400);
   }

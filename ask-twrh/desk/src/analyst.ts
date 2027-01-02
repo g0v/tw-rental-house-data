@@ -1,7 +1,9 @@
 /** 和分析員（Anthropic Managed Agents）往來：開案件、送追問、中止、把進度與產出同步回帳本與 R2。 */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Env } from "./env";
-import { type Case, getCase, insertCase, newCaseId, updateCase, now } from "./ledger";
+import { type Case, claimNotify, getCase, insertCase, newCaseId, updateCase, now } from "./ledger";
+import { sendMail } from "./mailer";
+import { caseMail } from "./mailtext";
 import { type CaseStatus, firstLine, safeFileName, statusFromMessage } from "./report";
 
 const BETA = "managed-agents-2026-04-01";
@@ -119,7 +121,10 @@ export async function sync(env: Env, c: Case, keepStatus = false): Promise<Case>
     fields.has_report = names.includes("report.md") ? 1 : 0;
   }
   await updateCase(env, c.id, fields);
-  return (await getCase(env, c.id))!;
+  const after = (await getCase(env, c.id))!;
+  // 停下來（完成、等你回答、做不出來⋯⋯）就寄通知；使用者自己取消的不寄
+  if (fields.finished_at && !keepStatus && (await claimNotify(env, after))) await sendMail(env, caseMail(env, after));
+  return after;
 }
 
 export async function readFile(env: Env, caseId: string, name: string): Promise<R2ObjectBody | null> {
