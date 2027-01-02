@@ -61,7 +61,7 @@ House（現值＝最新 snapshot）。
 '''
 from datetime import date as date_cls
 
-from rental import contracts, deals, pricehist
+from rental import balconyfix, contracts, deals, pricehist
 
 OPENED, NOT_FOUND, DEAL = 0, 1, 2   # rental.enums.DealStatusType 的整數值（只增不改）
 
@@ -215,6 +215,9 @@ def fold(prev_rows, stubs, parsed_rows, deal_events, date_str, vendor='591', clo
                 # 同日在 list：list 給的欄（rough_address 等 detail 從不帶的）先落，detail 再覆蓋
                 _apply_list_fields(row, stub)
             derived = (parsed.get('parsed_version') or 0) >= DERIVED_SINCE
+            fixed = balconyfix.correct(parsed)   # 2026-12-28 事件：舊版套件把陽台數讀成 0
+            if fixed:
+                parsed = {**parsed, **fixed}
             for name in _PARSED_COPY:
                 if name not in parsed:
                     continue

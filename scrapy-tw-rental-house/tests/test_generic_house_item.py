@@ -230,6 +230,22 @@ def test_count_a_balcony_591_gives_no_count(house):
     assert house(SHARED_SUITE_OWNER)['n_balcony'] == 0
 
 
+def test_count_the_balcony_from_the_info_table_first():
+    '''
+    since 2026-12-28 591 lists 陽台 only in the 房屋資訊 table, not among the
+    facilities; reading the facilities alone gave 0 for every house
+    '''
+    from scrapy_twrh.spiders.rental591.detail_mixin import count_balcony
+
+    since_1228 = {'misc': {'陽台': ['2陽台']}, 'supported_facility': ['冷氣', '桌椅']}
+    assert count_balcony(since_1228) == 2
+    assert count_balcony({'misc': {'陽台': ['陽台']}, 'supported_facility': []}) == 1
+    before = {'misc': {}, 'supported_facility': ['冷氣', '3陽台']}
+    assert count_balcony(before) == 3
+    assert count_balcony({'misc': {'屋齡': ['32年']}, 'supported_facility': ['冷氣']}) == 0
+    assert count_balcony({'supported_facility': []}) == 0
+
+
 def test_read_the_facilities(house):
     facilities = house(WHOLE_FLOOR)['facilities']
 

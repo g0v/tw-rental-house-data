@@ -478,3 +478,58 @@ class Schema11Tests(ExportTests):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BalconyFixTests(unittest.TestCase):
+    '''2026-12-28 事件：591 把陽台從設備清單拿掉，舊版套件讀成 0。'''
+
+    def row(self, **over):
+        import json
+        extra = {'misc': {'陽台': ['2陽台'], '屋齡': ['32年']}, 'supported_facility': ['冷氣', '桌椅']}
+        base = {'vendor_house_id': '1', 'n_balcony': 0, 'apt_feature_code': '00020301',
+                'parser_version': '2.7.0', 'vendor_extra': json.dumps(extra, ensure_ascii=False)}
+        base.update(over)
+        return base
+
+    def test_reads_the_count_from_the_info_table(self):
+        from rental import balconyfix
+        self.assertEqual(balconyfix.correct(self.row()),
+                         {'n_balcony': 2, 'apt_feature_code': '02020301'})
+        self.assertEqual(balconyfix.count({'misc': {'陽台': ['陽台']}}), 1)
+        self.assertIsNone(balconyfix.count({'misc': {'屋齡': ['32年']}}))
+        self.assertIsNone(balconyfix.count('{"description": ["有陽台的好房"]}'))
+        self.assertIsNone(balconyfix.count(None))
+
+    def test_leaves_other_rows_alone(self):
+        from rental import balconyfix
+        self.assertEqual(balconyfix.correct(self.row(n_balcony=1)), {})              # 本來就有值
+        self.assertEqual(balconyfix.correct(self.row(parser_version='2.7.1')), {})   # 新版套件自己讀得對
+        self.assertEqual(balconyfix.correct(self.row(vendor_extra=None)), {})
+        self.assertEqual(balconyfix.correct(self.row(vendor_extra='{"misc": {}}')), {})
+        # 不是整層住家：沒有格局編碼，只改陽台數
+        self.assertEqual(balconyfix.correct(self.row(apt_feature_code=None)),
+                         {'n_balcony': 2, 'apt_feature_code': None})
+
+    def test_fold_applies_it_to_detail_rows(self):
+        from rental import snapshot
+        parsed = self.row(deal_status=0, crawled_at=ts(1), parsed_version=3, monthly_price=10000)
+        out = snapshot.fold([], [], [parsed], [], '2026-12-30')
+        self.assertEqual(out[0]['n_balcony'], 2)
+        self.assertEqual(out[0]['apt_feature_code'], '02020301')
+
+    def test_lean_reader_applies_it(self):
+        import tempfile
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from rental import artifacts
+        rows = [self.row(), self.row(vendor_house_id='2', n_balcony=1, apt_feature_code='01020301'),
+                self.row(vendor_house_id='3', vendor_extra=None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'run.parquet')
+            pq.write_table(pa.Table.from_pylist(rows), path)
+            lean = artifacts._lean_rows(path, artifacts.ExtraStore())
+            artifacts._fix_balcony(path, lean)
+        by_id = {r['vendor_house_id']: r for r in lean}
+        self.assertEqual((by_id['1']['n_balcony'], by_id['1']['apt_feature_code']), (2, '02020301'))
+        self.assertEqual(by_id['2']['n_balcony'], 1)
+        self.assertEqual(by_id['3']['n_balcony'], 0)

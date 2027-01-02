@@ -14,6 +14,24 @@ from .detail_raw_parser import get_detail_raw_attrs
 from .detail_derived import derive_detail_fields
 
 
+
+def count_balcony(detail_dict):
+    '''
+    陽台數。591 gives it as 'x陽台' (a plain '陽台' means one) in two places:
+    the 房屋資訊 table (misc['陽台']) and, until 2026-12-28, the provided
+    facilities. On 2026-12-28 591 took it out of the facilities (the slot now
+    says 桌椅) and every house read as 0 without any error, so the table is
+    read first and the facilities stay as a fallback.
+    Never None: that breaks apt_feature_code and drops the whole house.
+    '''
+    names = list((detail_dict.get('misc') or {}).get('陽台') or [])
+    names += list(detail_dict.get('supported_facility') or [])
+    for name in names:
+        if isinstance(name, str) and name.endswith('陽台'):
+            return clean_number(name) or 1
+    return 0
+
+
 class ShortBreadcrumbError(ValueError):
     '''
     The served page has fewer than two breadcrumb levels, so top/sub region
@@ -339,15 +357,7 @@ class DetailMixin(RequestGenerator):
         if 'floor_ping' in detail_dict:
             ret['floor_ping'] = clean_number(detail_dict['floor_ping'])
 
-        n_balcony = 0
-        # When no 陽台， name is '陽台'
-        # When there's 陽台， name is 'x陽台'...
-        # ...except 591 also lists a plain '陽台' as provided, meaning one.
-        # Without the fallback n_balcony would be None, which then breaks
-        # apt_feature_code and drops the whole house.
-        for name in detail_dict['supported_facility']:
-            if name.endswith('陽台'):
-                n_balcony = clean_number(name) or 1
+        n_balcony = count_balcony(detail_dict)
         ret['n_balcony'] = n_balcony
 
         if ret.get('property_type') == enums.PropertyType.整層住家:
