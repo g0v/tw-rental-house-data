@@ -5,6 +5,7 @@ export interface Env {
   OAUTH_PROVIDER: OAuthHelpers;
   DB: D1Database;
   FILES: R2Bucket;
+  OPEN_LIMITER?: RateLimit;
   BASE_URL: string;
   ADMIN_EMAILS: string;
   CASE_BUDGET_USD: string;

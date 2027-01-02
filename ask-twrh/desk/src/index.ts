@@ -37,7 +37,19 @@ function provider(env: Env): OAuthProvider<Env> {
 }
 
 export default {
-  fetch: (request: Request, env: Env, ctx: ExecutionContext) => provider(env).fetch(request, env, ctx),
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    // 用戶端註冊不用登入、每次寫一筆儲存；換 token 同樣不用登入。限速擋灌爆。
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && (path === "/oauth/register" || path === "/oauth/token") && env.OPEN_LIMITER) {
+      const key = path + "|" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
+      if (!(await env.OPEN_LIMITER.limit({ key })).success) {
+        return new Response(JSON.stringify({ error: "rate_limited" }), {
+          status: 429, headers: { "Content-Type": "application/json", "Retry-After": "60" },
+        });
+      }
+    }
+    return provider(env).fetch(request, env, ctx);
+  },
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     for (const c of await ledger.runningCases(env)) {

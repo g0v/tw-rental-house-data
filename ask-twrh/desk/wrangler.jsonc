@@ -12,6 +12,8 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "4dd23c417f514a2b9391bdd9cf7b3700" }],
   "d1_databases": [{ "binding": "DB", "database_name": "ask-twrh", "database_id": "3aa84f80-3aed-4c71-a46b-2e592ce79699" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "ask-twrh" }],
+  // 沒登入就打得到的寫入端點（用戶端註冊、換 token）：每個來源 IP 每分鐘 10 次
+  "ratelimits": [{ "name": "OPEN_LIMITER", "namespace_id": "4201", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     "BASE_URL": "https://ask-twrh.ddio.io",
     "ADMIN_EMAILS": "ddio@ddio.io",
