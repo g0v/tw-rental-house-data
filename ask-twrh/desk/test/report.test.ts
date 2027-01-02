@@ -65,3 +65,22 @@ describe("報告的連結過濾", () => {
     }
   });
 });
+
+import { progressNotes, stageOf } from "../src/report";
+
+describe("進度", () => {
+  const msg = (text: string, t = "2027-01-02T06:42:58Z") => ({ type: "agent.message", processed_at: t, content: [{ type: "text", text }] });
+  const q = { type: "agent.mcp_tool_use", name: "query" };
+  it("進度句取每則訊息的第一行", () => {
+    const notes = progressNotes([{ type: "user.message" }, msg("先做事前評估\n細節"), q, msg("接著計算")]);
+    expect(notes.map((n) => n.text)).toEqual(["先做事前評估", "接著計算"]);
+  });
+  it("階段照事件推，追問後重新算", () => {
+    expect(stageOf([{ type: "user.message" }, msg("a"), q])).toBe("事前評估");
+    expect(stageOf([{ type: "user.message" }, q, q, q])).toBe("查資料與計算");
+    expect(stageOf([{ type: "user.message" }, q, q, q, { type: "session.thread_created" }])).toBe("盲點檢查");
+    const write = { type: "agent.tool_use", name: "write", input: { path: "/mnt/session/outputs/report.md" } };
+    expect(stageOf([{ type: "user.message" }, q, { type: "session.thread_created" }, write])).toBe("寫報告");
+    expect(stageOf([{ type: "user.message" }, write, { type: "user.message" }, q])).toBe("事前評估");
+  });
+});

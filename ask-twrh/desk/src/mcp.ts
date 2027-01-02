@@ -19,12 +19,27 @@ function summary(c: ledger.Case, base: string) {
     送出時間: c.created_at,
     花費美元: c.cost_cents == null ? null : c.cost_cents / 100,
     上限美元: c.budget_cents / 100,
+    階段: c.status === "running" ? c.stage ?? "已送出" : undefined,
+    已進行分鐘: c.status === "running" && !c.n_followups ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : undefined,
+    查詢次數: c.n_queries ?? 0,
     有報告: !!c.has_report,
     網頁: `${base}/cases/${c.id}`,
   };
 }
 
-const HOW = "分析要幾分鐘到半小時。送出後用 status 查進度；狀態是「等你回答」時，用 reply 回答分析員的問題；「完成」後用 report 取報告。";
+const HOW = "分析要幾分鐘到半小時。送出後用 status 查進度：分析員每一兩分鐘會寫一句新的進度，"
+  + "請每 60 到 90 秒查一次，把新出現的進度轉述給使用者，不要一次等好幾分鐘不出聲。"
+  + "狀態是「等你回答」時，用 reply 回答分析員的問題；「完成」後用 report 取報告。";
+
+/** 進度紀錄：每句帶台北時間。since 之後的才回（讓重複查詢只看到新的）。 */
+export function progressOf(c: ledger.Case): { 時間: string; 進度: string }[] {
+  let notes: { t: string; text: string }[] = [];
+  try { notes = JSON.parse(c.progress ?? "[]"); } catch { /* 沒有紀錄 */ }
+  return notes.map((n) => ({
+    時間: n.t ? new Date(n.t).toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour12: false, hour: "2-digit", minute: "2-digit" }) : "",
+    進度: n.text,
+  }));
+}
 
 export function createServer(env: Env) {
   return () => {
@@ -62,13 +77,17 @@ export function createServer(env: Env) {
     }));
 
     server.registerTool("status", {
-      description: "查一個案件的進度：分析中（附最近一句進度）、等你回答（附分析員的問題）、完成、做不出來、範圍外、已中止、超過上限。",
+      description: "查一個案件的進度：目前階段（事前評估、查資料與計算、盲點檢查、寫報告）、分析員沿路寫的進度紀錄、已花的時間與費用；"
+        + "或結果：等你回答（附分析員的問題）、完成、做不出來、範圍外、已中止、超過上限。"
+        + "分析中請每 60 到 90 秒查一次，把新的進度轉述給使用者。",
       inputSchema: z.object({ case_id: z.string().describe("ask 回傳的案件編號") }),
     }, guard(async ({ case_id }: { case_id: string }) => {
       const user = await me();
       let c = await mine(user, case_id);
       if (c.status === "running") c = await analyst.sync(env, c);
       const out: Record<string, unknown> = summary(c, env.BASE_URL);
+      out["進度紀錄"] = progressOf(c);
+      if (c.status === "running") out["說明"] = "還在分析。60 到 90 秒後再查一次，把新的進度告訴使用者。";
       if (c.status === "waiting") out["分析員的問題"] = await lastMessage(env, c) ?? c.status_line;
       return text(JSON.stringify(out, null, 1));
     }));

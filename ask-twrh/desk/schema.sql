@@ -30,6 +30,8 @@ create table if not exists cases (
   files text,                        -- JSON：產出檔名清單
   human_confirmed integer not null default 0,
   n_followups integer not null default 0,
+  stage text,                        -- 目前階段（給人看的）
+  progress text,                     -- JSON：[{t, text}] 分析員沿路寫的進度句
   notified_round integer not null default 0   -- 已寄過通知的回合（第 n 次停下來）；防止排程與查進度同時寄兩封
 );
 create index if not exists cases_email on cases (email, created_at);

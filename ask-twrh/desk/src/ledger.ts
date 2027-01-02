@@ -39,6 +39,8 @@ export interface Case {
   human_confirmed: number;
   n_followups: number;
   notified_round: number;
+  stage: string | null;
+  progress: string | null;
 }
 
 export const normEmail = (email: string) => email.trim().toLowerCase();
