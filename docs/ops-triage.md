@@ -37,6 +37,12 @@
      再用 `aws logs filter-log-events --log-group-name /twrh/crawler` 看那個 task 的結尾
      （OOM、被擋、排程沒起來——沒有任何當日 log stream 就是排程沒起）。
    - `*.queue.*`：queue 沒收斂或零種子。看 `queuefinalize` 那幾行與 list／detail 的進度行。
+   - `drift.shape`／`drift.values`（站方改版偵測，`manifests/<日>/drift.json`）：訊息直接列出哪些項目
+     新出現、消失或大幅移動。`drift.shape` 是原始頁面的變化（例：設備清單的「N陽台」消失、「桌椅」出現），
+     代表 591 改了版面或用字；`drift.values` 是解析後的值變了（例：`n_balcony=0` 從三成變成九成八）。
+     只有 shape 亮＝站方改了但我們的欄位還沒壞，查那個項目餵給哪個欄位、要不要跟著改；兩個一起亮＝
+     欄位已經讀錯，要修 parser 並評估已落地的資料（2026-12-28 陽台事件的處理可參考 `rental/balconyfix.py`）。
+     只有 values 亮、而且剛部署過新版套件，先懷疑是我們自己改的。亮燈後約 4 天會自己熄（基準是前 7 天的中位數）。
    - `detail.fill.*`（某欄填充率掉）：最常見的原因是站方改版、parser 的選擇器抓不到。
      從 `manifests/<日>/detail.json` 與前幾天的同一欄比，找出第一個掉的日子；填充率在一天內
      從正常直接掉到接近 0、其他欄不動，幾乎可以確定是版面改動而不是資料變化。

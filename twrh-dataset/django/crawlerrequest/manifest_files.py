@@ -9,7 +9,7 @@ import os
 from datetime import datetime, timezone
 
 SCHEMA_VERSION = 1
-STAGES = ('list', 'detail', 'deals', 'snapshot')
+STAGES = ('list', 'detail', 'deals', 'snapshot', 'drift')
 
 DEFAULT_DIR = os.path.join(
     os.path.dirname(os.path.realpath(__file__)), '..', '..', 'manifests')
