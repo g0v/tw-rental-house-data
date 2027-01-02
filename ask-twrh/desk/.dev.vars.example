@@ -1,0 +1,6 @@
+# 本機開發用（複製成 .dev.vars，該檔不進版控）。正式環境用 `wrangler secret put <名稱>`。
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+ANTHROPIC_API_KEY=
+SESSION_SECRET=
+BASE_URL=http://localhost:8787

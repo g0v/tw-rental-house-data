@@ -1,0 +1,58 @@
+# 提問窗口（ask-twrh.ddio.io）
+
+問問開租三個零件裡面向使用者的那一個（設計見 `docs/ask-twrh-plan.md`）。一個 Cloudflare Worker：
+
+- `/mcp`：給合作夥伴的 AI 助理用的工具——`ask` 提問、`status` 查進度、`reply` 回答反問或追問、`cancel` 中止、
+  `list_cases`、`report` 取報告。要先用 Google 帳號登入，且 email 在放行名單內。
+- 網頁：合作約定（`/terms` 公開）、登入後看自己的案件與報告、管理頁（`/admin`：放行名單、所有案件、花費匯出）。
+  提問與追問只走 MCP，網頁唯讀。
+- 每分鐘把還在跑的案件同步回帳本：進度、花費、產出檔、完整對話紀錄（存 R2，永久保存）。
+
+## 程式
+
+| 檔案 | 內容 |
+|---|---|
+| `src/index.ts` | 進入點：OAuth 保護 `/mcp`，其餘交給網頁；排程同步 |
+| `src/web.tsx` | 授權與登入流程、各頁面、管理頁 |
+| `src/mcp.ts` | MCP 工具 |
+| `src/analyst.ts` | 和分析員（Anthropic Managed Agents）往來 |
+| `src/ledger.ts` | 帳本（D1）與權限判斷 |
+| `src/report.ts` | 狀態判讀、報告的連結過濾（安全邊界，改動要跑測試） |
+| `src/terms.ts` | 合作約定全文與版本；改內容要改版本，所有人下次使用前重新同意 |
+| `schema.sql` | D1 資料表 |
+
+## 規則
+
+- 權限每次從帳本查：名單外、停用、沒同意現行約定的人，工具與網頁都用不了。`ADMIN_EMAILS` 裡的帳號永遠是管理員。
+- 合作夥伴只看得到自己的案件；別人的案件和不存在的案件回一樣的「找不到」。
+- 每題花費上限 `CASE_BUDGET_USD`（含追問）、每人同時 `MAX_RUNNING_PER_USER` 題、看照片 `MAX_PHOTO_CALLS` 次工具呼叫。
+- 報告送出前過濾：外部圖片一律拿掉，連結只留自己的網域、591、臉書、GitHub。
+- 產出檔只以圖片或純文字送出，不會被瀏覽器當網頁執行。
+
+## 開發
+
+Node 24。
+
+```bash
+npm install
+npm run check    # 型別檢查
+npm test         # 連結過濾、狀態判讀、cookie、權限
+cp .dev.vars.example .dev.vars            # 填入本機用的值
+npx wrangler d1 execute ask-twrh --local --file schema.sql
+npx wrangler dev
+```
+
+## 部署（第一次）
+
+1. 建資源：`npx wrangler kv namespace create OAUTH_KV`、`npx wrangler d1 create ask-twrh`、
+   `npx wrangler r2 bucket create ask-twrh`，把 id 填進 `wrangler.jsonc`；
+   分析員的三個 id（`ask-twrh/analyst/.deployed.json`）也填進去。
+2. `npx wrangler d1 execute ask-twrh --remote --file schema.sql`
+3. 密鑰各跑一次 `npx wrangler secret put <名稱>`：`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、
+   `ANTHROPIC_API_KEY`、`SESSION_SECRET`（隨機長字串，例如 `openssl rand -hex 32`）。
+4. `npx wrangler deploy`（網域 `ask-twrh.ddio.io` 由設定檔綁定）。
+
+## 還沒做
+
+- 完成通知信（要先替網域設定寄信）。目前要自己查進度。
+- 同一案件追問到花費上限後，窗口不會自動開新案件，會請使用者用 `ask` 重開。
